@@ -1,6 +1,7 @@
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
+import { MathUtils } from 'three';
 import 'lenis/dist/lenis.css';
 import './style.css';
 import { createOcean } from './ocean.js';
@@ -16,14 +17,24 @@ const morphLinks = [...document.querySelectorAll('.morph-nav a')];
 const hud = createHud(descent);
 const preloader = createPreloader();
 const audio = createSoundscape(document.querySelector('#sound'));
+const sections = [...descent.querySelectorAll('section')];
+const firstDepth = Number(sections[0].dataset.depth);
+const depthRange = Number(sections.at(-1).dataset.depth) - firstDepth;
+const waypointDepths = sections.map(({ dataset }) => (Number(dataset.depth) - firstDepth) / depthRange);
+let scrollStops = [0, .26923, .53846, .80769, 1];
 
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-const lenis = new Lenis({ lerp: .11, smoothWheel: !motionPreference.matches, anchors: true });
+const lenis = new Lenis({ lerp: .05, wheelMultiplier: .7, smoothWheel: !motionPreference.matches, anchors: true });
 lenis.on('scroll', ScrollTrigger.update);
 lenis.stop();
 gsap.ticker.lagSmoothing(0);
 
-const trigger = ScrollTrigger.create({ trigger: descent, start: 'top top', end: 'bottom bottom' });
+const trigger = ScrollTrigger.create({
+  trigger: descent, start: 'top top', end: 'bottom bottom',
+  onRefresh: ({ start, end }) => {
+    scrollStops = [...sections.map((section) => section.offsetTop / Math.max(1, end - start)), 1];
+  },
+});
 let ocean;
 let running = false;
 
@@ -109,10 +120,21 @@ document.documentElement.addEventListener('pointerleave', () => {
 });
 
 const view = {
-  progress: trigger.progress, elapsed: 0, seconds: 0, velocity: 0, pointerX: 0, pointerY: 0,
+  progress: 0, route: 0, elapsed: 0, seconds: 0, velocity: 0, pointerX: 0, pointerY: 0,
   cursorX: 0, cursorY: 0, cursorActive: false,
 };
 let previousScroll = window.scrollY;
+let smoothedScroll = trigger.progress;
+
+function updateRoute(progress) {
+  let section = 0;
+  while (section < waypointDepths.length - 1 && progress >= scrollStops[section + 1]) section++;
+  const local = MathUtils.clamp((progress - scrollStops[section]) / (scrollStops[section + 1] - scrollStops[section]), 0, 1);
+  const eased = MathUtils.smootherstep(local, .15, .89);
+  const from = waypointDepths[section];
+  view.progress = MathUtils.lerp(from, waypointDepths[section + 1] ?? from, eased);
+  view.route = (section + local) / waypointDepths.length;
+}
 
 gsap.ticker.add((time, deltaMs) => {
   lenis.raf(time * 1000);
@@ -126,14 +148,15 @@ gsap.ticker.add((time, deltaMs) => {
     ScrollTrigger.refresh();
     readFormationLink();
     previousScroll = window.scrollY;
-    view.progress = trigger.progress;
+    smoothedScroll = trigger.progress;
     hud.reveal(time);
     canvas.dataset.ready = 'true';
   }
 
   const cameraEase = reduced ? 1 : 1 - .93 ** (frameMs / (1000 / 60));
-  view.progress += (trigger.progress - view.progress) * cameraEase;
-  if (Math.abs(trigger.progress - view.progress) < .0001) view.progress = trigger.progress;
+  smoothedScroll += (trigger.progress - smoothedScroll) * cameraEase;
+  if (Math.abs(trigger.progress - smoothedScroll) < .0001) smoothedScroll = trigger.progress;
+  updateRoute(smoothedScroll);
 
   const scrollY = window.scrollY;
   const speed = Math.abs(scrollY - previousScroll) / Math.max(deltaMs, 1);

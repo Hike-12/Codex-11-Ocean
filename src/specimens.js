@@ -3,7 +3,6 @@ import * as THREE from 'three';
 const { clamp, smoothstep } = THREE.MathUtils;
 const cyan = new THREE.Color('#00f5d4');
 const violet = new THREE.Color('#8b5cf6');
-const magenta = new THREE.Color('#ec4899');
 const core = new THREE.Color('#02060d');
 
 const medusaVertex = /* glsl */ `
@@ -54,23 +53,23 @@ const medusaFragment = /* glsl */ `
   void main() {
     float angle = atan(vShape.z, vShape.x);
     float grazing = 1.0 - abs(dot(normalize(vView), normalize(vNormal)));
-    float spread = .5 + .5 * sin(angle * 2.0 + vShape.y * 1.15 + uTime * .29);
+    float spread = .5 + .5 * sin(angle + vShape.y * .28 + uTime * .11);
     vec3 neon = mix(uCyan, uViolet, smoothstep(.16, .88, spread));
     float rhythm = .9 + .1 * sin(uTime * 1.55 - vTip * 5.4 + angle * 1.35);
     vec3 color;
     float alpha;
     if (uPart < .5) {
-      float rim = pow(grazing, 3.2);
+      float rim = pow(grazing, 5.4);
       float folds = pow(.5 + .5 * cos(14.0 * angle), 7.0);
       float hem = smoothstep(.58, 1.43, length(vShape.xz));
-      color = uCore * 1.6 + neon * (.035 + .32 * hem + 2.2 * rim + folds * hem * .11) * rhythm;
-      alpha = .21 + rim * .63 + hem * .13;
+      color = uCore + neon * (.007 + .07 * hem + 3.1 * rim + folds * hem * .045) * rhythm;
+      alpha = .38 + rim * .57 + hem * .07;
     } else if (uPart < 1.5) {
-      color = neon * (.27 + pow(grazing, 2.0) * .45);
+      color = neon * (.13 + pow(grazing, 3.0) * .33);
       alpha = .65;
     } else {
       float glow = vTip * vTip;
-      color = neon * (.32 + .45 * grazing + 2.15 * glow) * rhythm;
+      color = neon * (.14 + .35 * grazing + 2.05 * glow) * rhythm;
       color += uCyan * .11 * glow;
       alpha = .62 + .36 * glow;
     }
@@ -78,13 +77,21 @@ const medusaFragment = /* glsl */ `
   }
 `;
 
-export function applyBasalt(material, [normal, roughness]) {
+function applyBasalt(material, [normal, roughness]) {
   material.normalMap?.dispose();
   material.roughnessMap?.dispose();
   material.normalMap = normal;
   material.roughnessMap = roughness;
   material.roughness = .94;
-  material.normalScale.set(.72, .72);
+  material.normalScale.set(.25, .25);
+}
+
+function limitSpecular(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+    float peak = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
+    outgoingLight *= min(1.0, 1.72 / max(peak, .0001));
+    #include <opaque_fragment>
+  `);
 }
 
 function crystalVeins() {
@@ -114,13 +121,15 @@ function crystalVeins() {
 
 export function createSpecimens(scene, loadModel, basalt, time) {
   const visibility = { value: 0 };
-  const lamp = new THREE.PointLight('#00f5d4', 0, 29, 1.8);
-  const lampTarget = new THREE.Vector3();
+  const cyanRim = new THREE.PointLight(cyan, 0, 23, 1.8);
+  const violetRim = new THREE.PointLight(violet, 0, 23, 1.8);
+  const cyanTarget = new THREE.Vector3();
+  const violetTarget = new THREE.Vector3();
   const crystalPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 3.5);
   const hit = new THREE.Vector3();
   let medusa;
   let vent;
-  scene.add(lamp);
+  scene.add(cyanRim, violetRim);
 
   const ready = Promise.all([
     loadModel('hero-medusae.glb').then(({ scene: model }) => {
@@ -150,20 +159,24 @@ export function createSpecimens(scene, loadModel, basalt, time) {
         if (!mesh.isMesh) return;
         if (mesh.material.name === 'Volcanic basalt') {
           applyBasalt(mesh.material, maps);
+          mesh.material.color.set('#161a21');
+          mesh.material.onBeforeCompile = limitSpecular;
           return;
         }
         mesh.material.dispose();
         mesh.material = new THREE.MeshPhysicalMaterial({
-          color: '#7ee0e6', transmission: .92, ior: 1.48, thickness: 1.2, roughness: .08,
+          color: '#578289', transmission: .92, ior: 1.48, thickness: 1.2, roughness: .08,
           iridescence: .85, iridescenceThicknessMinimum: 135, iridescenceThicknessMaximum: 415,
           attenuationColor: '#61cde1', attenuationDistance: 4.3,
-          emissive: '#67f5ee', emissiveIntensity: 1.5, emissiveMap: crystalVeins(),
+          emissive: '#53d0cb', emissiveIntensity: .52, emissiveMap: crystalVeins(),
           clearcoat: .2,
         });
+        mesh.material.onBeforeCompile = limitSpecular;
       });
       model.position.set(.55, -77.25, -3.5);
       model.rotation.y = -.29;
-      lamp.position.set(1, -75, 2);
+      cyanRim.position.set(-6, -74, -6);
+      violetRim.position.set(6, -76, -6);
       scene.add(model);
     }),
   ]);
@@ -184,18 +197,18 @@ export function createSpecimens(scene, loadModel, basalt, time) {
     if (vent) {
       const light = 1 - smoothstep(Math.abs(y + 77), 9, 20);
       vent.visible = light > .003;
-      lamp.intensity = light * 205;
+      cyanRim.intensity = light * 230;
+      violetRim.intensity = light * 265;
       if (vent.visible) {
         vent.scale.setScalar(2.7 * fit);
-        lampTarget.set(-.5 + 5 * Math.cos(elapsed * .48), -76.3 + Math.sin(elapsed * .68) * 1.9,
-          -.9 + 3.4 * Math.sin(elapsed * .48));
-        if (ray?.intersectPlane(crystalPlane, hit)) {
-          lampTarget.x = clamp(hit.x, -6, 7);
-          lampTarget.y = clamp(hit.y + 1.6, -82, -72);
-          lampTarget.z = 1.5 + Math.cos(elapsed * .6) * 1.4;
-        }
-        lamp.position.lerp(lampTarget, 1 - Math.exp(-seconds * 5));
-        lamp.color.copy(cyan).lerp(magenta, clamp((lamp.position.x + 6) / 13, 0, 1));
+        const hasCursor = ray?.intersectPlane(crystalPlane, hit);
+        const x = hasCursor ? clamp(hit.x * .20, -1, 1) : .55 * Math.sin(elapsed * .38);
+        const lift = hasCursor ? clamp((hit.y + 77) * .22, -1.3, 1.3) : .7 * Math.cos(elapsed * .52);
+        cyanTarget.set(.55 - 6.3 * fit + x, -74.5 + lift, -6.15);
+        violetTarget.set(.55 + 6.55 * fit + x, -76.15 + lift, -6.65);
+        const ease = 1 - Math.exp(-seconds * 5);
+        cyanRim.position.lerp(cyanTarget, ease);
+        violetRim.position.lerp(violetTarget, ease);
       }
     }
   }

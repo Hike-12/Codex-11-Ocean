@@ -56,8 +56,8 @@ const vertexShader = /* glsl */ `
     }
 
     vec4 view = viewMatrix * vec4(world, 1.0);
-    float size = mix(.88, 2.65, pow(aSeed, 4.4)) + speed * .34;
-    gl_PointSize = uPlanktonPixelRatio * size * clamp(22.0 / -view.z, .65, 1.6);
+    float size = mix(.84, 1.64, pow(aSeed, 4.4)) + speed * .12;
+    gl_PointSize = uPlanktonPixelRatio * size * clamp(22.0 / -view.z, .55, 1.25);
     vColor = mix(uCyan, uViolet, smoothstep(.20, .66, speed));
     vColor = mix(vColor, mix(uMagenta, vec3(1.0, .69, .9), pow(aSeed, 3.0)), smoothstep(.62, 1.22, speed));
     vOpacity = (.10 + pow(aSeed, 3.0) * .47) * (.72 + speed * .83);
@@ -71,10 +71,8 @@ const fragmentShader = /* glsl */ `
   varying float vOpacity;
 
   void main() {
-    vec2 point = gl_PointCoord - .5;
-    float r2 = dot(point, point);
-    float glow = exp(-r2 * 13.0) * (1.0 - smoothstep(.12, .25, r2));
-    gl_FragColor = vec4(vColor * 1.35, glow * vOpacity * uPlanktonVisibility);
+    float point = 1.0 - smoothstep(.1, .5, length(gl_PointCoord - .5));
+    gl_FragColor = vec4(vColor * 1.17, point * vOpacity * uPlanktonVisibility);
   }
 `;
 
@@ -153,7 +151,7 @@ export function createPlankton(scene, time) {
     vertexShader, fragmentShader, uniforms, transparent: true,
     depthWrite: false, blending: THREE.AdditiveBlending,
   }));
-  swarm.position.set(-.95, -120.95, 11);
+  swarm.position.set(0, -117.25, 9);
   swarm.frustumCulled = false;
   swarm.visible = false;
   swarm.renderOrder = 3;
@@ -187,8 +185,7 @@ export function createPlankton(scene, time) {
     geometry.setDrawRange(0, width < 768 ? 12000 : PARTICLES);
     uniforms.uPlanktonPixelRatio.value = ratio;
     const fit = THREE.MathUtils.clamp(aspect / .92, .54, 1);
-    uniforms.uAspectFit.value = fit * .61;
-    swarm.position.x = -.95 * fit;
+    uniforms.uAspectFit.value = fit;
   }
 
   function update({ progress, seconds }, ray) {
