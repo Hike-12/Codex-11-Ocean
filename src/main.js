@@ -13,7 +13,7 @@ gsap.registerPlugin(ScrollTrigger);
 const canvas = document.querySelector('#ocean');
 const descent = document.querySelector('#descent');
 const experience = document.querySelector('#experience');
-const morphLinks = [...document.querySelectorAll('.morph-nav a')];
+const morphButtons = [...document.querySelectorAll('.morph-nav button')];
 const titles = createTitles(descent);
 const preloader = createPreloader();
 const audio = createSoundscape(document.querySelector('#sound'));
@@ -24,7 +24,7 @@ const waypointDepths = sections.map(({ dataset }) => (Number(dataset.depth) - fi
 let scrollStops = [0, .26923, .53846, .80769, 1];
 
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-const lenis = new Lenis({ lerp: .05, wheelMultiplier: .7, smoothWheel: !motionPreference.matches, anchors: true });
+const lenis = new Lenis({ lerp: .05, wheelMultiplier: .7, smoothWheel: !motionPreference.matches, anchors: false });
 lenis.on('scroll', ScrollTrigger.update);
 lenis.stop();
 gsap.ticker.lagSmoothing(0);
@@ -58,52 +58,35 @@ let selectedFormation = 0;
 let hoveredFormation = -1;
 
 function showFormation() {
-  const focused = morphLinks.indexOf(document.activeElement);
+  const focused = Number(document.activeElement?.dataset.formation ?? -1);
   const preview = hoveredFormation >= 0 ? hoveredFormation : focused;
   ocean?.setFormation(preview >= 0 ? preview : selectedFormation, motionPreference.matches);
 }
 
-function selectFormation(index) {
-  morphLinks[selectedFormation].removeAttribute('aria-current');
-  selectedFormation = index;
-  morphLinks[index].setAttribute('aria-current', 'true');
-  showFormation();
-}
-
-function readFormationLink() {
-  if (!running) return;
-  const index = morphLinks.findIndex((link) => link.hash === window.location.hash);
-  if (index < 0) return;
-  selectFormation(index);
-  lenis.scrollTo('#hadal', { immediate: true });
-  ScrollTrigger.update();
-}
-
-morphLinks.forEach((link, index) => {
-  link.addEventListener('pointerenter', (event) => {
+morphButtons.forEach((button) => {
+  const index = Number(button.dataset.formation);
+  button.addEventListener('pointerenter', (event) => {
     if (event.pointerType === 'touch') return;
     hoveredFormation = index;
     showFormation();
     audio.ping(index);
   });
-  link.addEventListener('pointerleave', () => {
+  button.addEventListener('pointerleave', () => {
     hoveredFormation = -1;
     showFormation();
   });
-  link.addEventListener('focus', () => {
+  button.addEventListener('focus', () => {
     showFormation();
     audio.ping(index);
   });
-  link.addEventListener('blur', () => queueMicrotask(showFormation));
-  link.addEventListener('click', (event) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    history.replaceState(history.state, '', link.hash);
-    selectFormation(index);
+  button.addEventListener('blur', () => queueMicrotask(showFormation));
+  button.addEventListener('click', () => {
+    selectedFormation = index;
+    for (const control of morphButtons) control.setAttribute('aria-pressed', String(control === button));
+    showFormation();
     audio.ping(index);
   });
 });
-window.addEventListener('hashchange', readFormationLink);
 
 let mouseX = 0;
 let mouseY = 0;
@@ -121,7 +104,7 @@ document.documentElement.addEventListener('pointerleave', () => {
 
 const view = {
   progress: 0, route: 0, elapsed: 0, seconds: 0, velocity: 0, pointerX: 0, pointerY: 0,
-  cursorX: 0, cursorY: 0, cursorActive: false,
+  cursorX: 0, cursorY: 0, cursorActive: false, reduced: false,
 };
 let previousScroll = window.scrollY;
 let smoothedScroll = trigger.progress;
@@ -146,7 +129,6 @@ gsap.ticker.add((time, deltaMs) => {
     experience.inert = false;
     lenis.start();
     ScrollTrigger.refresh();
-    readFormationLink();
     previousScroll = window.scrollY;
     smoothedScroll = trigger.progress;
     canvas.dataset.ready = 'true';
@@ -168,6 +150,7 @@ gsap.ticker.add((time, deltaMs) => {
   view.cursorX = mouseX;
   view.cursorY = mouseY;
   view.cursorActive = cursorActive && !reduced;
+  view.reduced = reduced;
   view.seconds = frameMs / 1000;
   if (!reduced) view.elapsed += view.seconds;
 

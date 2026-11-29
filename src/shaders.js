@@ -15,6 +15,36 @@ const caustics = /* glsl */ `
   }
 `;
 
+export const projectedCaustics = /* glsl */ `
+  ${caustics}
+  uniform float uCausticStrength;
+  varying vec3 vCausticWorld;
+
+  float projectedCaustic() {
+    vec2 uv = (vCausticWorld.xz + vCausticWorld.y * vec2(.62, .29)) * .115;
+    return pow(causticLight(uv + vec2(.035, -.021) * uTime), 2.1) * uCausticStrength;
+  }
+`;
+
+export function projectCaustics(material, optics, visibility = { value: 1 }) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, optics, { uCoverage: visibility });
+    shader.vertexShader = 'varying vec3 vCausticWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+      vCausticWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      #include <project_vertex>
+    `);
+    shader.fragmentShader = projectedCaustics + 'uniform float uCoverage;\n' + shader.fragmentShader
+      .replace('#include <opaque_fragment>', `
+        float coverage = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715))));
+        if (coverage >= uCoverage) discard;
+        outgoingLight += projectedCaustic() * diffuseColor.rgb * vec3(.23, .84, 1.0);
+        float peak = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
+        outgoingLight *= min(1.0, 2.08 / max(peak, .0001));
+        #include <opaque_fragment>
+      `);
+  };
+}
+
 export const backdropVertex = /* glsl */ `
   varying vec2 vUv;
   void main() {
@@ -108,6 +138,7 @@ export const snowVertex = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
   uniform float uDepth;
+  uniform float uVelocity;
   attribute float aSeed;
   varying float vOpacity;
   varying float vSeed;
@@ -121,7 +152,7 @@ export const snowVertex = /* glsl */ `
     vec4 view = modelViewMatrix * vec4(p, 1.0);
     float distance = -view.z;
     float size = mix(.65, 1.7, pow(aSeed, 4.0));
-    gl_PointSize = uPixelRatio * clamp(size * 18.0 / max(distance, 1.0), .65, 2.75);
+    gl_PointSize = uPixelRatio * clamp(size * 18.0 / max(distance, 1.0), .65, 2.75) * (1.0 + .85 * uVelocity);
     vOpacity = smoothstep(.9, 4.0, distance) * (1.0 - smoothstep(14.0, 58.0, distance));
     vOpacity *= mix(.45, .25, uDepth) * (.25 + aSeed * .68);
     vSeed = aSeed;
@@ -133,6 +164,7 @@ export const bubblesVertex = /* glsl */ `
   attribute float aSeed;
   uniform float uTime;
   uniform float uPixelRatio;
+  uniform float uVelocity;
   varying float vStrength;
   void main() {
     vec3 p = position;
@@ -141,16 +173,18 @@ export const bubblesVertex = /* glsl */ `
     vec4 view = modelViewMatrix * vec4(p, 1.0);
     float d = -view.z;
     float size = mix(2.4, 12.0, aSeed * aSeed);
-    gl_PointSize = uPixelRatio * clamp(size * 14.0 / max(d, 2.0), 1.7, 16.0);
+    gl_PointSize = uPixelRatio * clamp(size * 14.0 / max(d, 2.0), 1.7, 16.0) * (1.0 + .45 * uVelocity);
     vStrength = smoothstep(1.5, 5.0, d) * (1.0 - smoothstep(14.0, 40.0, d)) * (.25 + aSeed * .50);
     gl_Position = projectionMatrix * view;
   }
 `;
 
 export const bubblesFragment = /* glsl */ `
+  uniform float uVelocity;
   varying float vStrength;
   void main() {
     vec2 p = gl_PointCoord * 2.0 - 1.0;
+    p.x *= 1.0 + .55 * uVelocity;
     float r = length(p);
     float edge = (r - .76) * 7.0;
     float shell = exp(-edge * edge) * (1.0 - smoothstep(.87, 1.0, r));
@@ -161,11 +195,14 @@ export const bubblesFragment = /* glsl */ `
 `;
 
 export const snowFragment = /* glsl */ `
+  uniform float uVelocity;
   varying float vOpacity;
   varying float vSeed;
 
   void main() {
-    float radial = length(gl_PointCoord * 2.0 - 1.0);
+    vec2 p = gl_PointCoord * 2.0 - 1.0;
+    p.x *= 1.0 + 1.15 * uVelocity;
+    float radial = length(p);
     float alpha = (1.0 - smoothstep(.06, .98, radial)) * vOpacity;
     vec3 snow = mix(vec3(.21, .43, .68), vec3(.62, .82, .84), vSeed);
     gl_FragColor = vec4(snow, alpha);
@@ -177,6 +214,7 @@ export const refraction = {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uVelocity: { value: 0 },
+    uTransition: { value: 0 },
     uAspect: { value: 1 },
   },
   vertexShader: /* glsl */ `
@@ -190,15 +228,18 @@ export const refraction = {
     uniform sampler2D tDiffuse;
     uniform float uTime;
     uniform float uVelocity;
+    uniform float uTransition;
     uniform float uAspect;
     varying vec2 vUv;
 
     void main() {
       vec2 radial = vUv - .5;
       float distance = length(radial * vec2(min(uAspect, 1.6), 1.0));
-      vec2 distortion = vec2(sin(vUv.y * 32.0 + uTime * 1.15), cos(vUv.x * 31.0 - uTime * .91));
-      vec2 uv = clamp(vUv + distortion * (.00023 + .0011 * uVelocity), .001, .999);
-      vec2 separation = radial * distance * (.0004 + .007 * uVelocity);
+      vec2 distortion = vec2(sin(vUv.y * 24.0 + uTime * 1.15), cos(vUv.x * 23.0 - uTime * .91));
+      float wave = sin(distance * 17.0 - uTime * 3.2);
+      vec2 warp = radial * distance * wave * (.0015 + .039 * uTransition);
+      vec2 uv = clamp(vUv + warp + distortion * (.0007 + .0025 * uVelocity), .001, .999);
+      vec2 separation = radial * distance * (.0004 + .009 * uVelocity + .022 * uTransition);
       vec3 color;
       color.r = texture2D(tDiffuse, uv + separation).r;
       color.g = texture2D(tDiffuse, uv).g;

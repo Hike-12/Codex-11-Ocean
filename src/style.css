@@ -25,7 +25,6 @@ body { margin: 0; }
 
 #descent { position: relative; }
 #descent section { position: relative; height: 350vh; }
-.formation-anchor { position: absolute; top: 0; left: 0; }
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -92,16 +91,21 @@ body { margin: 0; }
   text-transform: uppercase;
 }
 .morph-nav nav { display: flex; gap: clamp(.4rem, 3vw, 3.25rem); }
-.morph-nav a {
+.morph-nav button {
   padding: .9rem .22rem;
+  border: 0;
+  background: transparent;
   color: #e4fffc;
   opacity: .5;
-  text-decoration: none;
+  font: inherit;
+  text-transform: inherit;
+  white-space: nowrap;
   letter-spacing: .13em;
+  cursor: pointer;
   transition: opacity .2s ease;
 }
-.morph-nav a:hover, .morph-nav a:focus-visible { opacity: 1; }
-.morph-nav a:focus-visible { outline: none; color: var(--accent); text-shadow: 0 0 10px var(--accent); }
+.morph-nav button:hover, .morph-nav button:focus-visible { opacity: 1; }
+.morph-nav button:focus-visible { outline: none; color: var(--accent); text-shadow: 0 0 10px var(--accent); }
 
 .loader {
   position: fixed;
@@ -137,7 +141,7 @@ body { margin: 0; }
 @media (max-width: 520px) {
   .sound { font-size: .63rem; min-width: 6.35rem; }
   .morph-nav nav { gap: clamp(.55rem, 3vw, 1.1rem); }
-  .morph-nav a { font-size: .64rem; letter-spacing: .095em; }
+  .morph-nav button { font-size: .64rem; letter-spacing: .095em; }
 }
 
 @media (prefers-reduced-motion: reduce) {

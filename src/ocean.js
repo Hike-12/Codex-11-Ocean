@@ -6,19 +6,21 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { createSpecimens } from './specimens.js';
+import { choreographSpecimens, createSpecimens } from './specimens.js';
 import { createPlankton, formationModels } from './plankton.js';
 import {
   backdropVertex, backdropFragment, surfaceVertex, surfaceFragment, shaftsVertex, shaftsFragment,
-  snowVertex, snowFragment, bubblesVertex, bubblesFragment, refraction,
+  snowVertex, snowFragment, bubblesVertex, bubblesFragment, projectCaustics, refraction,
 } from './shaders.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const abyssInk = new THREE.Color(.00397, .00876, .01815);
 const cameraPath = new THREE.CatmullRomCurve3([
-  [0, 0, 24], [-1.9, .18, 24], [-2.4, .25, 23], [2.1, .22, 22], [2.4, .32, 23],
-  [-2.4, .24, 24], [-1.7, 0, 30], [.4, .26, 32], [1.5, .12, 31],
+  [0, 0, 24], [-4.8, .45, 22], [-6.6, .65, 20], [-1.5, .25, 25], [5.5, .65, 24],
+  [6.3, .1, 21], [-4.6, .45, 28], [-1.1, .36, 33], [1.5, .12, 31],
 ].map((pose) => new THREE.Vector3(...pose)));
+const transitionPulse = (progress, start, peak, end) =>
+  smoothstep(progress, start, peak) * (1 - smoothstep(progress, peak, end));
 const asset = (path) => `${import.meta.env.BASE_URL}${path}`;
 const textures = ['caustics-atlas.png', 'water-wave-normal.png', 'basalt-normal.png', 'basalt-roughness.png'];
 const models = ['hero-medusae.glb', 'hydrothermal-crystal-vent.glb', 'abyssal-trench-terrain.glb', ...formationModels];
@@ -70,7 +72,7 @@ function lightShafts(uniforms) {
 }
 
 function driftingParticles(uniforms, bubbles = false) {
-  const count = bubbles ? 190 : 4200;
+  const count = bubbles ? 370 : 6200;
   const positions = new Float32Array(count * 3);
   const seeds = new Float32Array(count);
   let state = bubbles ? 19729 : 1643;
@@ -79,9 +81,9 @@ function driftingParticles(uniforms, bubbles = false) {
     return state / 4294967296;
   };
   for (let i = 0; i < count; i++) {
-    const near = bubbles && i < 38;
+    const near = bubbles && i < 115;
     positions[i * 3] = (random() - .5) * (near ? 27 : 81);
-    positions[i * 3 + 1] = near ? random() * 23 - 11 : random() * 140 - 130;
+    positions[i * 3 + 1] = random() * 140 - 130;
     positions[i * 3 + 2] = near ? random() * 23 + 2 : random() * 89 - 67;
     seeds[i] = random();
   }
@@ -97,19 +99,23 @@ function driftingParticles(uniforms, bubbles = false) {
   return points;
 }
 
-async function loadTrench(scene, loadModel) {
-  const model = await loadModel('abyssal-trench-terrain.glb');
-  const silhouette = new THREE.MeshBasicMaterial({ color: '#202b38' });
-  model.scene.traverse((mesh) => {
+async function loadTrench(scene, loadModel, basalt, optics) {
+  const [{ scene: model }, [normalMap, roughnessMap]] = await Promise.all([loadModel('abyssal-trench-terrain.glb'), basalt]);
+  const rock = new THREE.MeshStandardMaterial({
+    color: '#354a54', roughness: .94, normalMap, roughnessMap,
+    normalScale: new THREE.Vector2(.57, .57),
+  });
+  projectCaustics(rock, optics);
+  model.traverse((mesh) => {
     if (!mesh.isMesh) return;
     mesh.material.normalMap?.dispose();
     mesh.material.roughnessMap?.dispose();
     mesh.material.dispose();
-    mesh.material = silhouette;
+    mesh.material = rock;
   });
-  model.scene.position.set(0, -135.0, -4);
-  model.scene.scale.set(2.2, .52, 1.05);
-  scene.add(model.scene);
+  model.position.set(0, -130.4, -7);
+  model.scale.set(1.72, 1.28, 1.38);
+  scene.add(model);
 }
 
 export function createOcean(canvas, reportProgress) {
@@ -125,6 +131,12 @@ export function createOcean(canvas, reportProgress) {
   const camera = new THREE.PerspectiveCamera(49, 1, .14, 180);
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
+  const specimenPose = {};
+  const trenchCyan = new THREE.PointLight('#00f5d4', 0, 52, 1.8);
+  const trenchViolet = new THREE.PointLight('#8b5cf6', 0, 55, 1.8);
+  trenchCyan.position.set(-13, -120, -8);
+  trenchViolet.position.set(13, -119, -15);
+  scene.add(trenchCyan, trenchViolet);
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -138,13 +150,12 @@ export function createOcean(canvas, reportProgress) {
   const surfaceLight = { value: 1 };
   const layerDepth = { value: 0 };
   const snowPixelRatio = { value: 1 };
-  const opticalUniforms = {
-    uTime: time, uSurfaceLight: surfaceLight, uCaustics: { value: null }, uWaves: { value: null },
-  };
+  const projections = { uTime: time, uCaustics: { value: null }, uCausticStrength: { value: 1 } };
+  const opticalUniforms = { ...projections, uSurfaceLight: surfaceLight, uWaves: { value: null } };
   const backdrop = oceanBackdrop({ uTime: time, uDepth: layerDepth });
   const surface = causticSurface(opticalUniforms);
   const shafts = lightShafts(opticalUniforms);
-  const particleUniforms = { uTime: time, uDepth: layerDepth, uPixelRatio: snowPixelRatio };
+  const particleUniforms = { uTime: time, uDepth: layerDepth, uPixelRatio: snowPixelRatio, uVelocity: distortion.uniforms.uVelocity };
   const snow = driftingParticles(particleUniforms);
   const bubbles = driftingParticles(particleUniforms, true);
   surface.visible = shafts.visible = false;
@@ -182,8 +193,8 @@ export function createOcean(canvas, reportProgress) {
     for (const map of maps) map.flipY = false;
     return maps;
   });
-  const specimens = createSpecimens(scene, loadModel, basalt, time);
-  const trench = loadTrench(scene, loadModel);
+  const specimens = createSpecimens(scene, loadModel, basalt, projections);
+  const trench = loadTrench(scene, loadModel, basalt, projections);
   Promise.allSettled(modelLoads.values()).then(() => draco.dispose());
   const plankton = createPlankton(scene, time, loadModel);
 
@@ -207,25 +218,35 @@ export function createOcean(canvas, reportProgress) {
     const { progress, route, elapsed, velocity, pointerX, pointerY } = view;
     time.value = elapsed;
     layerDepth.value = progress;
-    surfaceLight.value = 1 - smoothstep(progress, .02, .17);
+    surfaceLight.value = 1 - smoothstep(progress, .02, .44);
     surface.visible = shafts.visible = surfaceLight.value > .003;
-    scene.fog.density = lerp(.018, .031, progress);
+    projections.uCausticStrength.value = lerp(1.3, .42, smoothstep(progress, .04, 1));
+    scene.fog.density = lerp(.018, .027, progress);
 
-    const trenchApproach = smoothstep(progress, .81, 1);
+    const trenchApproach = smoothstep(progress, .73, .97);
+    trenchCyan.intensity = trenchApproach * 315;
+    trenchViolet.intensity = trenchApproach * 365;
+    choreographSpecimens(progress, specimenPose);
     cameraPath.getPoint(route, camera.position);
     camera.position.x += pointerX * .42;
     camera.position.y -= 120 * progress;
-    camera.lookAt(pointerX * .52, camera.position.y - .65 + pointerY * .60, lerp(-4, 9, trenchApproach));
+    const trenchAim = camera.position.y - .82 - 7.8 * Math.sin(Math.PI * trenchApproach);
+    camera.lookAt(pointerX * .52, lerp(specimenPose.aimY - .35, trenchAim, trenchApproach) + pointerY * .60,
+      lerp(-4, 9, trenchApproach));
+    const pulse = Math.max(transitionPulse(progress, .06, .16, .25),
+      transitionPulse(progress, .27, .40, .55), transitionPulse(progress, .73, .85, .98));
+    if (!view.reduced) camera.rotateZ(.030 * Math.sin(route * Math.PI * 4) * (1 - trenchApproach) + pointerX * .008);
     let ray = null;
     if (view.cursorActive) {
       camera.updateMatrixWorld();
       raycaster.setFromCamera(pointer.set(view.cursorX, view.cursorY), camera);
       ray = raycaster.ray;
     }
-    specimens.update(camera, view, ray);
+    specimens.update(camera, view, ray, specimenPose);
     plankton.update(view, ray);
     distortion.uniforms.uTime.value = elapsed;
     distortion.uniforms.uVelocity.value = clamp(velocity, 0, 1);
+    distortion.uniforms.uTransition.value = view.reduced ? 0 : pulse * (.67 + .33 * velocity);
   }
 
   function render(view) {
