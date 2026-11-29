@@ -7,26 +7,48 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createSpecimens } from './specimens.js';
-import { createPlankton } from './plankton.js';
-import { shaftsVertex, shaftsFragment, snowVertex, snowFragment, refraction } from './shaders.js';
+import { createPlankton, formationModels } from './plankton.js';
+import {
+  backdropVertex, backdropFragment, surfaceVertex, surfaceFragment, shaftsVertex, shaftsFragment,
+  snowVertex, snowFragment, bubblesVertex, bubblesFragment, refraction,
+} from './shaders.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
-// Scene-linear clear color for #02060d after ACES at 1.15 exposure.
-const abyssInk = new THREE.Color(.003796, .007314, .012629);
+const abyssInk = new THREE.Color(.00397, .00876, .01815);
 const cameraPath = new THREE.CatmullRomCurve3([
   [0, 0, 24], [-1.9, .18, 24], [-2.4, .25, 23], [2.1, .22, 22], [2.4, .32, 23],
   [-2.4, .24, 24], [-1.7, 0, 30], [.4, .26, 32], [1.5, .12, 31],
 ].map((pose) => new THREE.Vector3(...pose)));
 const asset = (path) => `${import.meta.env.BASE_URL}${path}`;
-const textures = ['caustics-atlas.png', 'basalt-normal.png', 'basalt-roughness.png'];
-const models = ['hero-medusae.glb', 'hydrothermal-crystal-vent.glb', 'abyssal-trench-terrain.glb'];
+const textures = ['caustics-atlas.png', 'water-wave-normal.png', 'basalt-normal.png', 'basalt-roughness.png'];
+const models = ['hero-medusae.glb', 'hydrothermal-crystal-vent.glb', 'abyssal-trench-terrain.glb', ...formationModels];
+
+function oceanBackdrop(uniforms) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    vertexShader: backdropVertex, fragmentShader: backdropFragment, uniforms,
+    depthTest: false, depthWrite: false,
+  }));
+  mesh.renderOrder = -10;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+function causticSurface(uniforms) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(155, 155, 42, 42), new THREE.ShaderMaterial({
+    vertexShader: surfaceVertex, fragmentShader: surfaceFragment, uniforms,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  }));
+  mesh.position.set(0, 9.6, -33);
+  mesh.rotation.x = -Math.PI / 2;
+  return mesh;
+}
 
 function lightShafts(uniforms) {
   const geometry = new THREE.BufferGeometry();
   const positions = [], uvs = [], shape = [], indices = [];
   const shafts = [
-    [-15, -27, -9, 18, 3.1], [-5, -17, -7, 17, 2.7],
-    [5, -10, -6, 15, 2.4], [13, -22, -7, 17, 2.9],
+    [-17, -26, -11, 25, 5.9], [-5, -17, -10, 24, 4.3],
+    [4, -10, -7, 23, 5.2], [13, -22, -10, 23, 4.3], [21, -34, -12, 26, 6.1],
   ];
   shafts.forEach(([x, z, drift, length, spread], i) => {
     const start = i * 4;
@@ -47,26 +69,28 @@ function lightShafts(uniforms) {
   }));
 }
 
-function marineSnow(uniforms) {
-  const count = 4200;
+function driftingParticles(uniforms, bubbles = false) {
+  const count = bubbles ? 190 : 4200;
   const positions = new Float32Array(count * 3);
   const seeds = new Float32Array(count);
-  let state = 1643;
+  let state = bubbles ? 19729 : 1643;
   const random = () => {
     state = (Math.imul(1664525, state) + 1013904223) >>> 0;
     return state / 4294967296;
   };
   for (let i = 0; i < count; i++) {
-    positions[i * 3] = (random() - .5) * 81;
-    positions[i * 3 + 1] = random() * 140 - 130;
-    positions[i * 3 + 2] = random() * 89 - 67;
+    const near = bubbles && i < 38;
+    positions[i * 3] = (random() - .5) * (near ? 27 : 81);
+    positions[i * 3 + 1] = near ? random() * 23 - 11 : random() * 140 - 130;
+    positions[i * 3 + 2] = near ? random() * 23 + 2 : random() * 89 - 67;
     seeds[i] = random();
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
   const points = new THREE.Points(geometry, new THREE.ShaderMaterial({
-    uniforms, vertexShader: snowVertex, fragmentShader: snowFragment,
+    uniforms, vertexShader: bubbles ? bubblesVertex : snowVertex,
+    fragmentShader: bubbles ? bubblesFragment : snowFragment,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   points.frustumCulled = false;
@@ -83,7 +107,7 @@ async function loadTrench(scene, loadModel) {
     mesh.material.dispose();
     mesh.material = silhouette;
   });
-  model.scene.position.set(0, -136.5, -4);
+  model.scene.position.set(0, -135.0, -4);
   model.scene.scale.set(2.2, .52, 1.05);
   scene.add(model.scene);
 }
@@ -104,10 +128,9 @@ export function createOcean(canvas, reportProgress) {
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .35, .4, .85);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .44, .49, .78);
   composer.addPass(bloom);
   const distortion = new ShaderPass(refraction);
-  distortion.uniforms.uVoid.value.copy(abyssInk);
   composer.addPass(distortion);
   composer.addPass(new OutputPass());
 
@@ -115,11 +138,17 @@ export function createOcean(canvas, reportProgress) {
   const surfaceLight = { value: 1 };
   const layerDepth = { value: 0 };
   const snowPixelRatio = { value: 1 };
-  const opticalUniforms = { uTime: time, uSurfaceLight: surfaceLight, uCaustics: { value: null } };
+  const opticalUniforms = {
+    uTime: time, uSurfaceLight: surfaceLight, uCaustics: { value: null }, uWaves: { value: null },
+  };
+  const backdrop = oceanBackdrop({ uTime: time, uDepth: layerDepth });
+  const surface = causticSurface(opticalUniforms);
   const shafts = lightShafts(opticalUniforms);
-  const snow = marineSnow({ uTime: time, uDepth: layerDepth, uPixelRatio: snowPixelRatio });
-  shafts.visible = false;
-  scene.add(shafts, snow, new THREE.HemisphereLight('#9acdda', '#393447', .05));
+  const particleUniforms = { uTime: time, uDepth: layerDepth, uPixelRatio: snowPixelRatio };
+  const snow = driftingParticles(particleUniforms);
+  const bubbles = driftingParticles(particleUniforms, true);
+  surface.visible = shafts.visible = false;
+  scene.add(backdrop, surface, shafts, snow, bubbles, new THREE.HemisphereLight('#9acdda', '#393447', .10));
 
   const textureLoader = new THREE.TextureLoader();
   let completed = 0;
@@ -137,12 +166,13 @@ export function createOcean(canvas, reportProgress) {
   }
   const textureLoads = new Map(textures.map((name) => [name, track(fetchMap(name))]));
   const loadMap = (name) => textureLoads.get(name);
-  const optics = loadMap('caustics-atlas.png')
-    .then((caustics) => {
+  const optics = Promise.all([loadMap('caustics-atlas.png'), loadMap('water-wave-normal.png')])
+    .then(([caustics, waves]) => {
       caustics.flipY = false;
       caustics.generateMipmaps = false;
       caustics.minFilter = THREE.LinearFilter;
       opticalUniforms.uCaustics.value = caustics;
+      opticalUniforms.uWaves.value = waves;
     });
   const draco = new DRACOLoader().setWorkerLimit(1);
   const loader = new GLTFLoader().setDRACOLoader(draco);
@@ -155,7 +185,7 @@ export function createOcean(canvas, reportProgress) {
   const specimens = createSpecimens(scene, loadModel, basalt, time);
   const trench = loadTrench(scene, loadModel);
   Promise.allSettled(modelLoads.values()).then(() => draco.dispose());
-  const plankton = createPlankton(scene, time);
+  const plankton = createPlankton(scene, time, loadModel);
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = canvas;
@@ -177,8 +207,8 @@ export function createOcean(canvas, reportProgress) {
     const { progress, route, elapsed, velocity, pointerX, pointerY } = view;
     time.value = elapsed;
     layerDepth.value = progress;
-    surfaceLight.value = 1 - smoothstep(progress, .026, 400 / 3900);
-    shafts.visible = surfaceLight.value > .003;
+    surfaceLight.value = 1 - smoothstep(progress, .02, .17);
+    surface.visible = shafts.visible = surfaceLight.value > .003;
     scene.fog.density = lerp(.018, .031, progress);
 
     const trenchApproach = smoothstep(progress, .81, 1);
@@ -227,6 +257,6 @@ export function createOcean(canvas, reportProgress) {
   }
 
   resize();
-  const ready = Promise.all([optics, specimens.ready, trench]).then(warmShaders);
+  const ready = Promise.all([optics, specimens.ready, trench, plankton.ready]).then(warmShaders);
   return { resize, render, ready, setFormation: plankton.setFormation };
 }

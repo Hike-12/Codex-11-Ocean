@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
+import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 
-const TAU = Math.PI * 2;
 const PARTICLES = 35000;
-const SHAPES = ['position', 'aKnot', 'aHelix', 'aDome'];
+const SHAPES = ['position', 'aManta', 'aRelic'];
+export const formationModels = ['target-nautilus.glb', 'target-manta.glb', 'target-coral-relic.glb'];
 
 const vertexShader = /* glsl */ `
-  attribute vec3 aKnot;
-  attribute vec3 aHelix;
-  attribute vec3 aDome;
+  attribute vec3 aManta;
+  attribute vec3 aRelic;
   attribute float aSeed;
-  uniform vec4 uFrom;
-  uniform vec4 uTo;
+  uniform vec3 uFrom;
+  uniform vec3 uTo;
   uniform float uMorph;
   uniform float uBurst;
   uniform float uTime;
@@ -21,7 +21,7 @@ const vertexShader = /* glsl */ `
   uniform vec3 uCursor;
   uniform vec3 uCyan;
   uniform vec3 uViolet;
-  uniform vec3 uMagenta;
+  uniform vec3 uBlue;
   varying vec3 vColor;
   varying float vOpacity;
 
@@ -30,13 +30,13 @@ const vertexShader = /* glsl */ `
   }
 
   void main() {
-    vec4 w = mix(uFrom, uTo, uMorph);
-    vec3 p = position * w.x + aKnot * w.y + aHelix * w.z + aDome * w.w;
+    vec3 w = mix(uFrom, uTo, uMorph);
+    vec3 p = position * w.x + aManta * w.y + aRelic * w.z;
     vec3 samplePoint = p * .87 + vec3(aSeed * 3.4);
     float phase = uTime * .66;
     vec3 current = curl(samplePoint, phase);
     vec3 fine = curl(samplePoint * 1.81, phase * 1.8 + 1.2);
-    p += current * (.095 + aSeed * .055 + uBurst * .37) + fine * (.036 + uBurst * .23);
+    p += current * (.075 + aSeed * .04 + uBurst * .31) + fine * (.028 + uBurst * .19);
     float speed = length(cos(samplePoint.yzx + phase + vec3(.4, 2.2, 4.2))
                        - sin(samplePoint.zxy - phase + vec3(1.3, 2.6, .9))) * .14;
     speed += uBurst * (.25 + .67 * aSeed);
@@ -56,11 +56,12 @@ const vertexShader = /* glsl */ `
     }
 
     vec4 view = viewMatrix * vec4(world, 1.0);
-    float size = mix(.84, 1.64, pow(aSeed, 4.4)) + speed * .12;
+    float size = mix(.92, 2.05, pow(aSeed, 4.4)) + speed * .14;
     gl_PointSize = uPlanktonPixelRatio * size * clamp(22.0 / -view.z, .55, 1.25);
-    vColor = mix(uCyan, uViolet, smoothstep(.20, .66, speed));
-    vColor = mix(vColor, mix(uMagenta, vec3(1.0, .69, .9), pow(aSeed, 3.0)), smoothstep(.62, 1.22, speed));
-    vOpacity = (.10 + pow(aSeed, 3.0) * .47) * (.72 + speed * .83);
+    float luminance = smoothstep(.16, .76, aSeed + .13 * sin(p.y * .7 + p.x * .5));
+    vColor = mix(uBlue, uCyan, luminance);
+    vColor = mix(vColor, uViolet, smoothstep(.19, .99, speed + .11 * (p.z + 1.0)));
+    vOpacity = (.13 + pow(aSeed, 2.6) * .42) * (.73 + speed * .71);
     gl_Position = projectionMatrix * view;
   }
 `;
@@ -71,72 +72,48 @@ const fragmentShader = /* glsl */ `
   varying float vOpacity;
 
   void main() {
-    float point = 1.0 - smoothstep(.1, .5, length(gl_PointCoord - .5));
-    gl_FragColor = vec4(vColor * 1.17, point * vOpacity * uPlanktonVisibility);
+    float point = 1.0 - smoothstep(.095, .5, length(gl_PointCoord - .5));
+    gl_FragColor = vec4(vColor * 1.26, point * vOpacity * uPlanktonVisibility);
   }
 `;
 
-function formations() {
-  const targets = SHAPES.map(() => new Float32Array(PARTICLES * 3));
+function populateFormations(geometry, models) {
   const seeds = new Float32Array(PARTICLES);
   let state = 71231;
   const random = () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 4294967296;
   };
-  for (let i = 0; i < PARTICLES; i++) {
-    // The permutation distributes the first 12,000 vertices over the whole shape.
-    const member = (i * 9973) % PARTICLES;
-    const t = (member + .5) / PARTICLES;
-    const [spiral, knot, helix, dome] = targets;
-    const j = i * 3;
-    const seed = random();
-    const angle = random() * TAU;
-    const thickness = Math.sqrt(random());
-    const x = Math.cos(angle) * thickness;
-    const z = Math.sin(angle) * thickness;
-    seeds[i] = seed;
-
-    const turn = t ** .66;
-    const spiralAngle = turn * 11.8 - 2.6;
-    const chamber = seed > .83 ? .75 + .24 * Math.abs(Math.sin(turn * 94)) : 1;
-    const radius = .37 * Math.exp(turn * 2.68) * chamber + x * (.14 + .47 * turn);
-    spiral[j] = Math.cos(spiralAngle) * radius + .24;
-    spiral[j + 1] = Math.sin(spiralAngle) * radius - .18;
-    spiral[j + 2] = z * (.21 + .76 * turn) + Math.sin(spiralAngle) * turn * .62;
-
-    const k = TAU * t;
-    const knotRadius = 2.85 + 1.25 * Math.cos(3 * k) + x * .36;
-    knot[j] = knotRadius * Math.cos(2 * k);
-    knot[j + 1] = knotRadius * Math.sin(2 * k);
-    knot[j + 2] = 1.42 * Math.sin(3 * k) + z * .43;
-
-    const rail = seed <= .80;
-    const h = rail ? t : Math.round(t * 24) / 24;
-    const twist = h * TAU * 2.2 + (i % 2) * Math.PI;
-    const helixRadius = rail ? 2.2 + x * .24 : (random() * 2 - 1) * 2.2;
-    helix[j] = Math.cos(twist) * helixRadius + x * .12;
-    helix[j + 1] = (h - .5) * 9.65 + z * .24;
-    helix[j + 2] = Math.sin(twist) * helixRadius + z * .21;
-
-    const latitude = 1 - 2 * t;
-    const longitude = member * Math.PI * (3 - Math.sqrt(5));
-    const domeRadius = 4.24 + x * .25 - (seed > .91 ? random() * .43 : 0);
-    const horizontal = Math.sqrt(1 - latitude ** 2) * domeRadius;
-    dome[j] = Math.cos(longitude) * horizontal;
-    dome[j + 1] = latitude * domeRadius;
-    dome[j + 2] = Math.sin(longitude) * horizontal;
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  SHAPES.forEach((name, i) => geometry.setAttribute(name, new THREE.BufferAttribute(targets[i], 3)));
+  for (let i = 0; i < PARTICLES; i++) seeds[i] = random();
   geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
-  return geometry;
+
+  const point = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  models.forEach(({ scene }, target) => {
+    scene.updateMatrixWorld(true);
+    let mesh;
+    scene.traverse((object) => { if (object.isMesh) mesh = object; });
+    const box = new THREE.Box3().setFromObject(scene);
+    box.getCenter(center);
+    box.getSize(size);
+    const scale = 9.8 / Math.max(size.x, size.y, size.z);
+    const sampler = new MeshSurfaceSampler(mesh).setRandomGenerator(random).build();
+    const positions = new Float32Array(PARTICLES * 3);
+    for (let i = 0; i < PARTICLES; i++) {
+      sampler.sample(point);
+      point.applyMatrix4(mesh.matrixWorld).sub(center).multiplyScalar(scale).toArray(positions, i * 3);
+    }
+    geometry.setAttribute(SHAPES[target], new THREE.BufferAttribute(positions, 3));
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+  });
 }
 
-export function createPlankton(scene, time) {
-  const geometry = formations();
-  const from = new THREE.Vector4(1, 0, 0, 0);
+export function createPlankton(scene, time, loadModel) {
+  const geometry = new THREE.BufferGeometry();
+  const ready = Promise.all(formationModels.map(loadModel)).then((models) => populateFormations(geometry, models));
+  const from = new THREE.Vector3(1, 0, 0);
   const to = from.clone();
   const morph = { value: 1 };
   const burst = { value: 0 };
@@ -144,8 +121,8 @@ export function createPlankton(scene, time) {
     uTime: time, uFrom: { value: from }, uTo: { value: to }, uMorph: morph, uBurst: burst,
     uWake: { value: 0 }, uCursor: { value: new THREE.Vector3() },
     uPlanktonVisibility: { value: 0 }, uPlanktonPixelRatio: { value: 1 }, uAspectFit: { value: 1 },
-    uCyan: { value: new THREE.Color('#00f5d4') }, uViolet: { value: new THREE.Color('#8b5cf6') },
-    uMagenta: { value: new THREE.Color('#ec4899') },
+    uCyan: { value: new THREE.Color('#20e5ed') }, uViolet: { value: new THREE.Color('#9a63ef') },
+    uBlue: { value: new THREE.Color('#245cf1') },
   };
   const swarm = new THREE.Points(geometry, new THREE.ShaderMaterial({
     vertexShader, fragmentShader, uniforms, transparent: true,
@@ -168,7 +145,7 @@ export function createPlankton(scene, time) {
     target = index;
     gsap.killTweensOf([morph, burst]);
     from.lerp(to, morph.value);
-    to.set(0, 0, 0, 0).setComponent(index, 1);
+    to.set(0, 0, 0).setComponent(index, 1);
     if (immediate) {
       morph.value = 1;
       burst.value = 0;
@@ -202,5 +179,5 @@ export function createPlankton(scene, time) {
     uniforms.uWake.value = THREE.MathUtils.lerp(uniforms.uWake.value, strength, 1 - Math.exp(-seconds * 12));
   }
 
-  return { setFormation, resize, update };
+  return { ready, setFormation, resize, update };
 }

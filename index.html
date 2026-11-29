@@ -16,52 +16,29 @@
     <div id="experience" inert>
       <header class="title"><h1>ABYSS</h1></header>
 
-      <aside class="telemetry" aria-label="Simulated ocean telemetry">
-        <dl>
-          <div class="telemetry__depth">
-            <dt>Depth <span aria-hidden="true">//</span></dt>
-            <dd><span id="depth">0100</span><span class="telemetry__unit">m</span></dd>
-          </div>
-          <div><dt>Pressure</dt><dd><span id="pressure">1.0</span> MPa</dd></div>
-          <div><dt>Temperature</dt><dd><span id="temperature">14.2</span>°C</dd></div>
-        </dl>
-      </aside>
-
       <button id="sound" class="sound" type="button" aria-label="Sound" aria-pressed="false">Sound: <span>Off</span></button>
 
-      <nav class="stations" aria-label="Jump to depth">
-        <span id="station-progress" aria-hidden="true"></span>
-        <a href="#epipelagic" style="--stop:0" aria-current="location"><span>100 m</span><i></i></a>
-        <a href="#bathypelagic" style="--stop:.28205"><span>1,200 m</span><i></i></a>
-        <a href="#abyssopelagic" style="--stop:.64103"><span>2,600 m</span><i></i></a>
-        <a href="#hadal" style="--stop:1"><span>4,000 m</span><i></i></a>
-      </nav>
-
       <div class="zone">
-        <p id="zone" aria-hidden="true">Epipelagic // 100m</p>
-        <p id="zone-announcement" class="visually-hidden" aria-live="polite">Epipelagic at 100 meters</p>
-        <p id="scroll-hint" aria-hidden="true">Scroll to descend <span>↓</span></p>
+        <p id="zone" aria-live="polite">Deep-sea medusa</p>
       </div>
 
       <footer class="morph-nav" hidden>
         <nav aria-label="Plankton formations">
-          <a href="#plankton-nautilus" aria-current="true" title="Nautilus spiral">Specimens</a>
-          <a href="#plankton-torus" title="Torus knot">Telemetry</a>
-          <a href="#plankton-helix" title="Double helix">Expeditions</a>
-          <a href="#plankton-sphere" title="Sphere">Contact</a>
+          <a href="#plankton-nautilus" aria-current="true">Nautilus</a>
+          <a href="#plankton-manta">Manta</a>
+          <a href="#plankton-relic">Coral relic</a>
         </nav>
       </footer>
 
       <main id="descent" aria-label="Ocean descent">
-        <section id="epipelagic" data-depth="100" data-label="EPIPELAGIC // 100M" tabindex="-1"><h2 class="visually-hidden">Epipelagic at 100 meters</h2></section>
-        <section id="bathypelagic" data-depth="1200" data-label="SPECIMEN 01 // MEDUSAE" tabindex="-1"><h2 class="visually-hidden">Bathypelagic at 1,200 meters. Specimen 01, medusae.</h2></section>
-        <section id="abyssopelagic" data-depth="2600" data-label="SPECIMEN 02 // HYDROTHERMAL CRYSTAL" tabindex="-1"><h2 class="visually-hidden">Abyssopelagic at 2,600 meters. Specimen 02, hydrothermal crystal.</h2></section>
-        <section id="hadal" data-depth="4000" data-label="HADAL TRENCH // 4,000M" tabindex="-1">
-          <h2 class="visually-hidden">Hadal Trench at 4,000 meters</h2>
+        <section id="epipelagic" data-depth="100" tabindex="-1"><h2 class="visually-hidden">Deep-sea medusa</h2></section>
+        <section id="bathypelagic" data-depth="1200" tabindex="-1"><h2 class="visually-hidden">Open water</h2></section>
+        <section id="abyssopelagic" data-depth="2600" tabindex="-1"><h2 class="visually-hidden">Hydrothermal cathedral</h2></section>
+        <section id="hadal" data-depth="4000" tabindex="-1">
+          <h2 class="visually-hidden">Hadal trench</h2>
           <span class="formation-anchor" id="plankton-nautilus" aria-hidden="true"></span>
-          <span class="formation-anchor" id="plankton-torus" aria-hidden="true"></span>
-          <span class="formation-anchor" id="plankton-helix" aria-hidden="true"></span>
-          <span class="formation-anchor" id="plankton-sphere" aria-hidden="true"></span>
+          <span class="formation-anchor" id="plankton-manta" aria-hidden="true"></span>
+          <span class="formation-anchor" id="plankton-relic" aria-hidden="true"></span>
         </section>
       </main>
     </div>

@@ -1,5 +1,3 @@
-import { Color } from 'three';
-
 const caustics = /* glsl */ `
   uniform sampler2D uCaustics;
   uniform float uTime;
@@ -14,6 +12,62 @@ const caustics = /* glsl */ `
     float a = texture2D(uCaustics, atlasUv(uv, floor(frame))).r;
     float b = texture2D(uCaustics, atlasUv(uv, mod(floor(frame) + 1.0, 16.0))).r;
     return mix(a, b, fract(frame));
+  }
+`;
+
+export const backdropVertex = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, .999, 1.0);
+  }
+`;
+
+export const backdropFragment = /* glsl */ `
+  uniform float uDepth;
+  uniform float uTime;
+  varying vec2 vUv;
+
+  void main() {
+    vec3 top = mix(vec3(.00894, .02892, .053), vec3(.0078, .0141, .03557), uDepth);
+    vec3 bottom = mix(vec3(.00397, .00876, .01815), vec3(.00282, .00571, .01207), uDepth);
+    float height = pow(vUv.y, 1.36);
+    float center = (vUv.x - .49) * 1.97;
+    float basin = exp(-center * center);
+    vec3 pigment = mix(bottom, top, height * (.81 + .19 * basin));
+    float beam = ((vUv.x - .51) * 1.8 + (1.0 - vUv.y) * .59 + .019 * sin(uTime * .23)) * 2.85;
+    float light = exp(-beam * beam) * pow(vUv.y, 2.6);
+    pigment += vec3(.002, .019, .024) * light * (1.0 - smoothstep(.06, .40, uDepth));
+    float grain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056,.00583715)))) - .5;
+    gl_FragColor = vec4(pigment + grain * .00065, 1.0);
+  }
+`;
+
+export const surfaceVertex = /* glsl */ `
+  uniform float uTime;
+  varying vec3 vWorld;
+  void main() {
+    vec3 p = position;
+    p.z += .19 * sin(p.x * .22 + p.y * .34 + uTime * .92);
+    p.z += .10 * cos(p.x * .55 - p.y * .24 - uTime);
+    vWorld = (modelMatrix * vec4(p, 1.0)).xyz;
+    gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+  }
+`;
+
+export const surfaceFragment = /* glsl */ `
+  ${caustics}
+  uniform sampler2D uWaves;
+  uniform float uSurfaceLight;
+  varying vec3 vWorld;
+  void main() {
+    vec2 uv = vWorld.xz * .038;
+    vec2 wave = texture2D(uWaves, uv + vec2(.014, -.021) * uTime).rg * 2.0 - 1.0;
+    float shimmer = causticLight(uv + wave * .066);
+    float distanceFade = 1.0 - smoothstep(25.0, 73.0, length(cameraPosition - vWorld));
+    float breakUp = .67 + .33 * sin(vWorld.x * .076 + vWorld.z * .1 + uTime * .31);
+    float line = pow(shimmer, 2.75) * distanceFade * breakUp * uSurfaceLight;
+    gl_FragColor = vec4(.034, .28, .34, line * .44);
   }
 `;
 
@@ -45,8 +99,8 @@ export const shaftsFragment = /* glsl */ `
     float shimmer = causticLight(vec2(across * .75 + vShaft.x, t * .58 - uTime * .035));
     float ribbons = sin(across * 29.0 + vShaft.x * 15.0 + uTime * .65) * .5 + .5;
     float strength = edge * lengthFade * (.48 + ribbons * .19 + shimmer * .33);
-    float alpha = strength * uSurfaceLight * (.14 + fract(vShaft.x * 3.19) * .18);
-    gl_FragColor = vec4(.024, .19, .24, alpha);
+    float alpha = strength * uSurfaceLight * (.21 + fract(vShaft.x * 3.19) * .24);
+    gl_FragColor = vec4(.028, .24, .32, alpha);
   }
 `;
 
@@ -69,9 +123,40 @@ export const snowVertex = /* glsl */ `
     float size = mix(.65, 1.7, pow(aSeed, 4.0));
     gl_PointSize = uPixelRatio * clamp(size * 18.0 / max(distance, 1.0), .65, 2.75);
     vOpacity = smoothstep(.9, 4.0, distance) * (1.0 - smoothstep(14.0, 58.0, distance));
-    vOpacity *= mix(.27, .17, uDepth) * (.16 + aSeed * .62);
+    vOpacity *= mix(.45, .25, uDepth) * (.25 + aSeed * .68);
     vSeed = aSeed;
     gl_Position = projectionMatrix * view;
+  }
+`;
+
+export const bubblesVertex = /* glsl */ `
+  attribute float aSeed;
+  uniform float uTime;
+  uniform float uPixelRatio;
+  varying float vStrength;
+  void main() {
+    vec3 p = position;
+    p.y = mod(p.y + 137.0 + uTime * (.16 + aSeed * .29), 151.0) - 137.0;
+    p.x += .48 * sin(uTime * .38 + p.z * .21 + aSeed * 14.0);
+    vec4 view = modelViewMatrix * vec4(p, 1.0);
+    float d = -view.z;
+    float size = mix(2.4, 12.0, aSeed * aSeed);
+    gl_PointSize = uPixelRatio * clamp(size * 14.0 / max(d, 2.0), 1.7, 16.0);
+    vStrength = smoothstep(1.5, 5.0, d) * (1.0 - smoothstep(14.0, 40.0, d)) * (.25 + aSeed * .50);
+    gl_Position = projectionMatrix * view;
+  }
+`;
+
+export const bubblesFragment = /* glsl */ `
+  varying float vStrength;
+  void main() {
+    vec2 p = gl_PointCoord * 2.0 - 1.0;
+    float r = length(p);
+    float edge = (r - .76) * 7.0;
+    float shell = exp(-edge * edge) * (1.0 - smoothstep(.87, 1.0, r));
+    float flash = exp(-dot(p - vec2(-.27,.41), p - vec2(-.27,.41)) * 42.0);
+    vec3 tint = mix(vec3(.09,.32,.52), vec3(.30,.71,.80), flash);
+    gl_FragColor = vec4(tint, (shell * .36 + flash * .58) * vStrength);
   }
 `;
 
@@ -93,7 +178,6 @@ export const refraction = {
     uTime: { value: 0 },
     uVelocity: { value: 0 },
     uAspect: { value: 1 },
-    uVoid: { value: new Color() },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -107,7 +191,6 @@ export const refraction = {
     uniform float uTime;
     uniform float uVelocity;
     uniform float uAspect;
-    uniform vec3 uVoid;
     varying vec2 vUv;
 
     void main() {
@@ -120,9 +203,7 @@ export const refraction = {
       color.r = texture2D(tDiffuse, uv + separation).r;
       color.g = texture2D(tDiffuse, uv).g;
       color.b = texture2D(tDiffuse, uv - separation).b;
-      vec3 difference = abs(color - uVoid);
-      float signal = max(difference.r, max(difference.g, difference.b));
-      gl_FragColor = vec4(mix(uVoid, color, smoothstep(.0035, .012, signal)), 1.0);
+      gl_FragColor = vec4(color, 1.0);
     }
   `,
 };

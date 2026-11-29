@@ -2,7 +2,6 @@
 
 from math import cos, exp, pi, sin, tau
 from pathlib import Path
-import random
 import struct
 import zlib
 
@@ -202,100 +201,6 @@ def tube(path, radius, sides, slot=0, color_at=None, smooth=True):
     return rings(rows, slot, smooth, color_at)
 
 
-def jellyfish():
-    bell = material('Translucent mesoglea', (.17, .59, .82, 1), .24,
-                    Transmission_Weight=.67, IOR=1.34, Coat_Weight=.26,
-                    Emission_Color=(.065, .34, .55, 1), Emission_Strength=.34)
-    canal = material('Bioluminescent radial canals', (.17, .46, .75, 1), .31,
-                     Emission_Color=(.16, .68, 1, 1), Emission_Strength=.85)
-    tendril = material('Bioluminescent tentacles', (1, 1, 1, 1), .36,
-                       Emission_Color=(.07, .23, .44, 1), Emission_Strength=.3)
-    use_vertex_color(tendril)
-    rows = []
-    for row in range(41):
-        t = row / 40
-        outer = t < .5
-        phi = (t*2 if outer else (1-t)*2) * pi/2
-        r = max(.012, sin(phi))
-        rows.append([])
-        for side in range(112):
-            a = side*tau/112
-            flare = 1+.073*cos(a*14)*r**3 + .026*sin(a*5+.6)*r**2
-            z = ((.73 if outer else .47) * cos(phi)**(.9 if outer else .58)
-                 + r**5 * (.076*cos(a*14+.25)+.029*sin(a*3)))
-            rows[-1].append((1.42*r*flare*cos(a), 1.34*r*flare*sin(a), z))
-    shell = mesh_object('Bell', [rings(rows[::-1], smooth=True)], [bell])
-
-    ribs, tentacles = [], []
-    for index in range(14):
-        a = index*tau/14
-        canal_path = []
-        for step in range(26):
-            t = step/25
-            r = .085+1.267*t
-            angle = a + .115*sin(t*tau + index*.23)*t
-            canal_path.append(Vector((r*cos(angle), r*.944*sin(angle),
-                                      .41*max(0, 1-(r/1.43)**2)**.45-.045)))
-        ribs.append(tube(canal_path, lambda t: .015+.013*sin(pi*t), 7))
-        length = 2.6 + .76*sin(index*2.17) + .24*cos(index*.67)
-        path = []
-        for step in range(61):
-            t = step/60
-            angle = a + .51*t + .24*sin(9*t + index*.71)*t
-            r = 1.35-.45*sin(pi*t) + .34*t + .15*sin(13*t+index)*t
-            path.append(Vector((r*cos(angle), r*sin(angle), -length*t + .106*sin(15*t)*t)))
-
-        def gradient(t):
-            glow = t**2.8
-            return (.056+.38*glow, .27+.71*glow, .52+.48*glow, 1)
-
-        tentacles.append(tube(path, lambda t: .0025+.048*(1-t)**1.52, 8, color_at=gradient))
-    return [shell, mesh_object('Radial ribs', ribs, [canal]),
-            mesh_object('Tentacles', tentacles, [tendril])]
-
-
-def vent(rock):
-    mineral = material('Emissive hydrothermal crystal', (.08, .61, .66, 1), .19,
-                       Transmission_Weight=.32, IOR=1.52, Coat_Weight=.3,
-                       Emission_Color=(.028, .58, .54, 1), Emission_Strength=1.2)
-    rng = random.Random(771)
-    parts = []
-    for cx, cy, width, height in [(0, 0, 1.18, 3.65), (-.67, .21, .54, 2.33),
-                                  (.58, -.38, .5, 1.66), (.46, .47, .38, 2.44)]:
-        rows = []
-        for i in range(11):
-            t = i/10
-            r = width * ((1-t)**.73*.76 + .19) * (1+.16*sin(26*t))
-            rows.append([(cx+(.39*t)+r*cos(tau*j/13+.13*sin(i))*rng.uniform(.76, 1.23),
-                          cy+.18*sin(4*t)+r*sin(tau*j/13+.13*sin(i))*rng.uniform(.76, 1.23),
-                          height*t+rng.uniform(-.12, .12)*sin(pi*t)) for j in range(13)])
-        parts.append(rings(rows))
-
-    def crystal(base, direction, length, width):
-        direction = direction.normalized()
-        u = direction.cross(Vector((0, 1, 0))).normalized()
-        v = direction.cross(u)
-        twist = rng.uniform(0, tau)
-        rows = []
-        for t, radius in [(0, .7), (.19, 1), (.75, .87), (1, .035)]:
-            rows.append([base + direction*(length*t) + width*radius*(
-                u*cos(twist+tau*j/6) + v*sin(twist+tau*j/6)) for j in range(6)])
-        return rings(rows, slot=1)
-
-    for i in range(14):
-        a = i*2.399963
-        z = .38 + 3.06*i/13
-        r = 1.05-.68*z/3.65
-        base = Vector((.105*z+r*cos(a), .12*sin(z)+r*sin(a), z))
-        for _ in range(rng.randint(3, 5)):
-            angle = a + rng.uniform(-.42, .42)
-            offset = Vector((rng.uniform(-.13, .13), rng.uniform(-.13, .13), rng.uniform(-.18, .13)))
-            direction = Vector((cos(angle)*rng.uniform(.48, 1), sin(angle)*rng.uniform(.48, 1),
-                                rng.uniform(.28, 1)))
-            parts.append(crystal(base+offset, direction, rng.uniform(.31, .89), rng.uniform(.046, .15)))
-    return [mesh_object('Basalt spire and mineral crystals', parts, [rock, mineral])]
-
-
 def trench(rock):
     columns, rows = 161, 133
     vertices, faces, uvs = [], [], []
@@ -350,8 +255,6 @@ def main():
         bpy.data.objects.remove(obj, do_unlink=True)
     make_textures()
     rock = basalt_material()
-    export('hero-medusae', jellyfish())
-    export('hydrothermal-crystal-vent', vent(rock), tangents=True)
     export('abyssal-trench-terrain', trench(rock), tangents=True)
 
 

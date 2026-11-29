@@ -5,7 +5,7 @@ import { MathUtils } from 'three';
 import 'lenis/dist/lenis.css';
 import './style.css';
 import { createOcean } from './ocean.js';
-import { createHud, createPreloader } from './hud.js';
+import { createTitles, createPreloader } from './hud.js';
 import { createSoundscape } from './audio.js';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -14,7 +14,7 @@ const canvas = document.querySelector('#ocean');
 const descent = document.querySelector('#descent');
 const experience = document.querySelector('#experience');
 const morphLinks = [...document.querySelectorAll('.morph-nav a')];
-const hud = createHud(descent);
+const titles = createTitles(descent);
 const preloader = createPreloader();
 const audio = createSoundscape(document.querySelector('#sound'));
 const sections = [...descent.querySelectorAll('section')];
@@ -149,7 +149,6 @@ gsap.ticker.add((time, deltaMs) => {
     readFormationLink();
     previousScroll = window.scrollY;
     smoothedScroll = trigger.progress;
-    hud.reveal(time);
     canvas.dataset.ready = 'true';
   }
 
@@ -172,7 +171,7 @@ gsap.ticker.add((time, deltaMs) => {
   view.seconds = frameMs / 1000;
   if (!reduced) view.elapsed += view.seconds;
 
-  hud.update(view.progress, time, reduced);
+  titles.update(view.progress);
   audio.setDepth(view.progress);
   ocean.render(view);
 });

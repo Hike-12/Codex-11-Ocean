@@ -1,78 +1,20 @@
-const GLYPHS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-
-export function createHud(descent) {
-  const depthReadout = document.querySelector('#depth');
-  const pressure = document.querySelector('#pressure');
-  const temperature = document.querySelector('#temperature');
-  const progressBar = document.querySelector('#station-progress');
-  const zone = document.querySelector('#zone');
-  const announcement = document.querySelector('#zone-announcement');
-  const title = document.querySelector('.title');
-  const hint = document.querySelector('#scroll-hint');
+export function createTitles(descent) {
+  const labels = [...descent.querySelectorAll('h2')].map((heading) => heading.textContent);
+  const title = document.querySelector('#zone');
   const footer = document.querySelector('.morph-nav');
-  const stations = [...descent.querySelectorAll('section')].map((section) => ({
-    depth: Number(section.dataset.depth), label: section.dataset.label,
-    description: section.querySelector('h2').textContent,
-    link: document.querySelector(`.stations a[href="#${section.id}"]`),
-  }));
-  const first = stations[0].depth;
-  const range = stations.at(-1).depth - first;
-  let lastDepth;
-  let active = 0;
-  let revealStart = 0;
-  let lastStep = -1;
+  let current = 0;
 
-  function reveal(time) {
-    revealStart = time;
-    lastStep = -1;
+  function update(progress) {
+    const next = progress < .15 ? 0 : progress < .51 ? 1 : progress < .92 ? 2 : 3;
+    if (current !== next) {
+      current = next;
+      title.textContent = labels[next];
+    }
+    const hideFooter = progress < .974;
+    if (footer.hidden !== hideFooter) footer.hidden = hideFooter;
   }
 
-  function update(progress, time, reduced) {
-    const rawDepth = first + progress * range;
-    const station = stations.find((stop) => Math.abs(stop.depth - rawDepth) < .95);
-    const depth = station?.depth ?? Math.round(rawDepth);
-    if (depth !== lastDepth) {
-      lastDepth = depth;
-      depthReadout.textContent = String(depth).padStart(4, '0');
-      const nextPressure = (1 + 39.3 * progress).toFixed(1);
-      const cooling = Math.expm1(-progress * 3.1) / Math.expm1(-3.1);
-      const nextTemperature = (14.2 - 12.4 * cooling).toFixed(1);
-      if (pressure.textContent !== nextPressure) pressure.textContent = nextPressure;
-      if (temperature.textContent !== nextTemperature) temperature.textContent = nextTemperature;
-      progressBar.style.transform = `scaleY(${progress})`;
-      title.style.opacity = 1 - Math.min(1, progress * 5);
-      hint.hidden = progress >= .065;
-      const hideFooter = depth < 3880;
-      if (footer.hidden !== hideFooter) footer.hidden = hideFooter;
-
-      const next = stations.findLastIndex((stop) => depth >= stop.depth);
-      if (next !== active) {
-        stations[active].link.removeAttribute('aria-current');
-        active = next;
-        stations[active].link.setAttribute('aria-current', 'location');
-        announcement.textContent = stations[active].description;
-        reveal(time);
-      }
-    }
-
-    const step = reduced ? 18 : Math.min(18, Math.floor((time - revealStart) * 32));
-    if (step === lastStep) return;
-    lastStep = step;
-    const label = stations[active].label;
-    if (step === 18) {
-      zone.textContent = label;
-      return;
-    }
-    let text = '';
-    const fixed = Math.floor(label.length * (step / 18) ** .8);
-    for (let i = 0; i < label.length; i++) {
-      const char = label[i];
-      text += i < fixed || !GLYPHS.includes(char) ? char : GLYPHS[(i * 23 + step * 13 + char.charCodeAt(0)) % GLYPHS.length];
-    }
-    zone.textContent = text;
-  }
-
-  return { update, reveal };
+  return { update };
 }
 
 export function createPreloader() {
