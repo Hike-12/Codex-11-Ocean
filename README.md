@@ -1,5 +1,14 @@
 # Codex Ocean
 
+## Run the descent
+
+```sh
+npm ci
+npm run dev
+```
+
+Scroll to descend or use the depth links to jump to a station. Run `npm run build` to produce the site in `dist/`.
+
 ## Ocean assets
 
 All three GLBs use `KHR_draco_mesh_compression`. Configure Three.js `GLTFLoader` with a `DRACOLoader` before importing them. Each model is Y-up, with unit scale and its combined bounds centered at the origin.
@@ -12,7 +21,7 @@ All three GLBs use `KHR_draco_mesh_compression`. Configure Three.js `GLTFLoader`
 
 `public/textures/` contains 512 × 512 repeatable water and basalt normal maps and a basalt roughness map. Sample them as linear data. The normal maps use the glTF convention with green pointing up.
 
-`caustics-atlas.png` is a 784 × 784 grayscale atlas with 16 looping frames in row-major order from the top left. Each 196 × 196 cell contains a 192 × 192 frame and two pixels of wrap padding on each side. With texture flipping disabled, use UVs with the origin at the top left. For frame `i`, sample `(cell * 196 + 2 + fract(uv) * 192) / 784`, where `cell = (i % 4, floor(i / 4))`. Use linear filtering without generated mipmaps and blend adjacent frames, including frame 15 back to frame 0.
+`caustics-atlas.png` is a 784 × 784 grayscale atlas with 16 looping frames in row-major order from the top left. Each 196 × 196 cell contains a 192 × 192 frame and two pixels of wrap padding on each side. With texture flipping disabled, use UVs with the origin at the top left. For frame `i`, sample `(cell * 196 + 2.5 + fract(uv) * 192) / 784`, where `cell = (i % 4, floor(i / 4))`. Use linear filtering without generated mipmaps and blend adjacent frames, including frame 15 back to frame 0.
 
 ## Regenerate
 

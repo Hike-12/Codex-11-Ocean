@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#041428">
+    <title>The Living Ocean</title>
+    <link rel="icon" href="data:,">
+  </head>
+  <body>
+    <canvas id="ocean" aria-hidden="true"></canvas>
+
+    <header class="title">
+      <p class="title__label">A descent through the water column</p>
+      <h1>The Living<br>Ocean</h1>
+    </header>
+
+    <div class="depth" aria-hidden="true">
+      <span class="depth__label">Depth</span>
+      <span class="depth__reading"><span id="depth">100</span> <span class="depth__unit">m</span></span>
+    </div>
+
+    <nav class="stations" aria-label="Jump to depth">
+      <a href="#epipelagic" aria-current="location"><span>100 m</span><i></i></a>
+      <a href="#bathypelagic"><span>1,200 m</span><i></i></a>
+      <a href="#abyssopelagic"><span>2,600 m</span><i></i></a>
+      <a href="#hadal"><span>4,000 m</span><i></i></a>
+    </nav>
+
+    <div class="zone" aria-hidden="true">
+      <p id="zone">Epipelagic</p>
+      <p id="scroll-hint">Scroll to descend <span>↓</span></p>
+    </div>
+
+    <p id="scene-status" class="scene-status" role="status" hidden></p>
+
+    <main id="descent" aria-label="Ocean descent">
+      <section id="epipelagic" data-depth="100" style="--span: 1100" tabindex="-1"><h2>Epipelagic at 100 meters</h2></section>
+      <section id="bathypelagic" data-depth="1200" style="--span: 1400" tabindex="-1"><h2>Bathypelagic at 1,200 meters</h2></section>
+      <section id="abyssopelagic" data-depth="2600" style="--span: 1400" tabindex="-1"><h2>Abyssopelagic at 2,600 meters</h2></section>
+      <section id="hadal" data-depth="4000" tabindex="-1"><h2>Hadal Trench at 4,000 meters</h2></section>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
