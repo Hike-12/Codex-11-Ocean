@@ -23,7 +23,10 @@ const transitionPulse = (progress, start, peak, end) =>
   smoothstep(progress, start, peak) * (1 - smoothstep(progress, peak, end));
 const asset = (path) => `${import.meta.env.BASE_URL}${path}`;
 const textures = ['caustics-atlas.png', 'water-wave-normal.png', 'basalt-normal.png', 'basalt-roughness.png'];
-const models = ['hero-medusae.glb', 'hydrothermal-crystal-vent.glb', 'abyssal-trench-terrain.glb', ...formationModels];
+const models = [
+  'hero-medusae.glb', 'oarfish.glb', 'hydrothermal-crystal-vent.glb',
+  'bathysphere-wreck.glb', 'gliding-manta.glb', 'abyssal-trench-terrain.glb', ...formationModels,
+];
 
 function oceanBackdrop(uniforms) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -266,13 +269,13 @@ export function createOcean(canvas, reportProgress) {
       renderer.setRenderTarget(null);
     }
     // Render each station behind the loader to warm bloom and the transmission pass too.
-    const stations = [[1100 / 3900, .25], [2500 / 3900, .5], [1, .75], [0, 0]];
+    const stations = [[1100 / 3900, .25], [2500 / 3900, .5], [3100 / 3900, .64], [1, .75], [0, 0]];
     for (const [index, [progress, route]] of stations.entries()) {
       await new Promise(requestAnimationFrame);
       frame.progress = progress;
       frame.route = route;
       render(frame);
-      reportProgress(.92 + index * .02);
+      reportProgress(.92 + index * .07 / (stations.length - 1));
     }
     reportProgress(1);
   }

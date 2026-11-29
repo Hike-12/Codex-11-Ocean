@@ -346,6 +346,261 @@ def artifact_target():
     return [relic]
 
 
+def oarfish():
+    silver = material('Pearlescent scales', (1,1,1,1), .28, Metallic=.42, Coat_Weight=.46)
+    use_vertex_color(silver)
+    membrane = material('Copper fin membrane', (.57,.09,.13,1), .30, Transmission_Weight=.32,
+                        Emission_Color=(.49,.09,.17,1), Emission_Strength=.31)
+    rays = material('Copper fin rays', (.78,.23,.14,1), .41,
+                    Emission_Color=(.68,.13,.12,1), Emission_Strength=.55)
+    photophores = material('Lateral photophores', (.07,.64,.85,1), .21,
+                           Emission_Color=(.095,.76,1,1), Emission_Strength=3.7)
+    enamel = material('Indigo eye', (.014,.027,.047,1), .12, Coat_Weight=.7)
+    iris = material('Amber iris', (.92,.40,.09,1), .22, Metallic=.42,
+                    Emission_Color=(.48,.16,.035,1), Emission_Strength=.36)
+
+    def profile(t):
+        head = .48 * exp(-((t-.083)/.064)**2)
+        ribbon = .50 * max(.001, sin(pi*t))**.53 * (1-t)**.78
+        taper = .9 + .1 * cos(8*t)
+        return .013 + (head+ribbon)*taper, .022 + .31*head + .41*ribbon
+
+    def flank(t, a, lift=0):
+        h, w = profile(t)
+        return Vector((-5.65 + 13.15*t, w*cos(a), h*sin(a)+lift-.12*t*t))
+
+    rows = [[flank(i/150, tau*j/36) for j in range(36)] for i in range(151)]
+    skin = rings(rows, smooth=True, color_at=lambda t: (1,1,1,1))
+    for i in range(151):
+        t = i/150
+        for j in range(36):
+            a = tau*j/36
+            top = (1 + sin(a))*.5
+            grain = (.5 + .5*sin(123*t + 11*a))*sin(262*t + 17*a)**2
+            scale = .68 - .48*top**2 + grain*.19
+            band = .65 + .35*abs(cos(74*t+.37*sin(3*a)))**.8
+            skin[3][i*36+j] = (scale*.56*band, scale*.76*band, scale, 1)
+    body = mesh_object('Oarfish ribbon body', [skin], [silver])
+    sails, fin_rays, lights, eyes = [], [], [], []
+    for i in range(139):
+        t = .055 + .931*i/138
+        height = (.23+.82*exp(-((t-.12)/.055)**2)+.16*sin(6*t)**2)*(1-t)**.56
+        height *= .87 + .13*cos(t*105)
+        root = flank(t, pi/2)
+        sails.append([root+Vector((.39*f*f, .022*cos(a)*sin(pi*f), height*f))
+                      for f,a in [(0,0),(.44,0),(.87,0),(1,pi/2),(.87,pi),(.44,pi)]])
+        if i % 2 == 0:
+            path = [root+Vector((.39*f*f, .025*sin(pi*f), height*f)) for f in (j/7 for j in range(8))]
+            fin_rays.append(tube(path, lambda f: .0037 + .011*(1-f)**.8, 5))
+    fins = [rings(sails, smooth=True)]
+    for side in (-1,1):
+        pectoral = []
+        for i in range(6):
+            root = flank(.11+i*.006, (0 if side>0 else pi)) + Vector((0,0,-.15))
+            length = 1.09-i*.085
+            path = [root+Vector((length*f**1.2, side*.26*f, -.60*f+.19*f*f)) for f in (j/12 for j in range(13))]
+            fin_rays.append(tube(path, lambda f: .003+.026*(1-f)**.8, 6))
+            pectoral.append(path)
+        vertices = [p for ray in pectoral for p in ray]
+        faces, uvs = [], []
+        for j in range(5):
+            for i in range(12):
+                a,b = 13*j+i,13*(j+1)+i
+                faces.append((a,a+1,b+1,b) if side>0 else (b,b+1,a+1,a))
+                uv = ((i/12,j/5),((i+1)/12,j/5),((i+1)/12,(j+1)/5),(i/12,(j+1)/5))
+                uvs.append(uv if side>0 else uv[::-1])
+        fins.append((vertices,faces,uvs,[],0,True))
+        for i in range(44):
+            t = .117+.86*i/44
+            a = -.19 if side>0 else pi+.19
+            p = flank(t,a) + Vector((0, side*.012, .043*sin(t*23)))
+            lights.append(ellipsoid(p, (.045*(1-.52*t),.015,.032*(1-.53*t)), 10, 8))
+        for i in range(3):
+            t = .109 + i*.017
+            path = [flank(t+.010*cos(f*pi), (1-2*f)*.66 if side>0 else pi-(1-2*f)*.66)
+                    + Vector((0,side*.008,0)) for f in (j/18 for j in range(19))]
+            eyes.append(tube(path, lambda f: .012+.006*sin(pi*f), 6))
+        jaw = []
+        for i in range(21):
+            f = i/20
+            a = -.41-.32*sin(pi*f)+.19*f
+            jaw.append(flank(.020+.045*f, a if side>0 else pi-a)+Vector((0,side*.006,-.014)))
+        eyes.append(tube(jaw, lambda f:.0035+.009*sin(pi*f)**.66, 6))
+        center = flank(.065, .22 if side>0 else pi-.22)
+        eyes.extend([ellipsoid(center, (.173,.070,.138),20,12),
+                     ellipsoid(center+Vector((-.023,side*.049,0)),(.116,.042,.098),20,12,slot=1),
+                     ellipsoid(center+Vector((-.046,side*.080,.006)),(.061,.020,.070),16,10)])
+    for j in range(7):
+        t = .057+j*.006
+        p = flank(t, pi/2)
+        path = [p+Vector(((.78+j*.07)*f**1.4, .16*sin(4*f+j)*f, (1.63-j*.09)*f-.47*f**3))
+                for f in (i/21 for i in range(22))]
+        fin_rays.append(tube(path, lambda f: .0045+.024*(1-f)**.83,7))
+    return [body, mesh_object('Translucent dorsal sail', fins, [membrane]),
+            mesh_object('Dorsal ribs and pectoral streamers', fin_rays, [rays]),
+            mesh_object('Lateral photophores', lights, [photophores]), mesh_object('Eyes and gill slits', eyes, [enamel,iris])]
+
+
+def ellipsoid(center, size, sides=24, levels=16, slot=0):
+    rows = []
+    for i in range(levels+1):
+        a = .015 + (pi-.03)*i/levels
+        rows.append([Vector(center)+Vector((size[0]*sin(a)*cos(b), -size[1]*cos(a), size[2]*sin(a)*sin(b)))
+                     for b in (tau*j/sides for j in range(sides))][::-1])
+    return rings(rows, slot, smooth=True)
+
+
+def bathysphere():
+    steel = material('Pitted pressure hull', (1,1,1,1), .55, Metallic=.72, Coat_Weight=.15)
+    use_vertex_color(steel)
+    bronze = material('Tarnished brass collars', (.41,.215,.082,1), .37, Metallic=.74)
+    gasket = material('Blackened cage steel', (.071,.092,.11,1), .56, Metallic=.76)
+    glass = material('Viewport glass', (.28,.67,.70,1), .13, Transmission_Weight=.87, IOR=1.49)
+    glow = material('Beacon and floodlight emitters', (.21,.82,.85,1), .21,
+                    Emission_Color=(.19,.89,1,1), Emission_Strength=4.4)
+    amber = material('Copper status lamps', (.94,.33,.07,1), .22,
+                     Emission_Color=(.94,.25,.06,1), Emission_Strength=2.1)
+    coral = material('Wreck lace corals', (.43,.21,.31,1), .63,
+                     Emission_Color=(.25,.061,.12,1), Emission_Strength=.42)
+    rng = random.Random(9184)
+    radius = 1.46
+    sides, layers = 120, 92
+    hull = []
+    for i in range(layers+1):
+        a = .372+(pi-.393)*i/layers
+        row = []
+        for j in range(sides):
+            b = j*tau/sides
+            dents = -.056*exp(-((a-1.08)/.27)**2)*exp(-((b-2.43)/.35)**2)
+            scars = .009*sin(a*65+b*12)*sin(b*32-a*40)
+            plating = .012*sin(a*23)**6
+            r = radius+dents+scars+plating
+            row.append(Vector((r*sin(a)*cos(b), -r*cos(a), r*sin(a)*sin(b))))
+        hull.append(row[::-1])
+    hull_mesh = rings(hull, smooth=True, color_at=lambda t:(1,1,1,1))
+    # The front ring stays open so the viewport looks into the actual beacon assembly.
+    cap_faces = 2*sides
+    hull_mesh = (hull_mesh[0], hull_mesh[1][:-cap_faces]+hull_mesh[1][-sides:],
+                 hull_mesh[2][:-cap_faces]+hull_mesh[2][-sides:], hull_mesh[3], 0, True)
+    for i,row in enumerate(hull):
+        for j,p in enumerate(row):
+            rust = .5 + .27*sin(6*p.x+4*p.z+sin(4*p.y)) + .26*cos(19*p.x-13*p.y+8*p.z)*sin(15*p.z)
+            pitting = .89 + .20*sin(87*p.x+41*p.z)**3
+            oxide = min(1,max(0,(rust-.46)*2.5))
+            hull_mesh[3][i*sides+j] = tuple((s*(1-oxide)+r*oxide)*pitting
+                                          for s,r in zip((.16,.24,.26),(.32,.113,.044)))+(1,)
+    hull_mesh = (hull_mesh[0][:-2]+hull_mesh[0][-1:],
+                 [tuple((len(hull_mesh[0])-2 if v==len(hull_mesh[0])-1 else v) for v in face)
+                  for face in hull_mesh[1]], hull_mesh[2], hull_mesh[3][:-2]+hull_mesh[3][-1:],0,True)
+    hull_obj = mesh_object('Open pressure hull with oxide patina', [hull_mesh], [steel])
+    hardware, lamps, branches = [], [], []
+
+    def collar(center, r, thickness, slot=0, wobble=0):
+        rows = []
+        for i in range(97):
+            a = tau*i/96
+            p = r + wobble*cos(12*a)
+            rows.append([Vector(center)+Vector(((p+thickness*cos(b))*cos(a), thickness*sin(b),
+                         (p+thickness*cos(b))*sin(a))) for b in (tau*j/10 for j in range(10))])
+        # Omit caps at the closed ring seam.
+        v,f,uv,c,_,sm = rings(rows,slot,smooth=True)
+        return v[:-2],f[:-20],uv[:-20],c,slot,sm
+
+    for a in (.56,.76,1.04,1.34,1.64,1.97,2.3):
+        hardware.append(collar((0,-radius*cos(a),0),radius*sin(a),.032 if a<1.34 else .025,1))
+    hardware += [collar((0,-1.415,0),.624,.075,0,.017), collar((0,-1.482,0),.485,.034),
+                 collar((0,-1.378,0),.544,.045,1), collar((0,-1.30,0),.42,.053)]
+    for i in range(12):
+        a = tau*i/12
+        p = (.624*cos(a),-1.482,.624*sin(a))
+        hardware.append(ellipsoid(p,(.065,.057,.065),6,7,1))
+    for side in (-1,1):
+        x,z = side*1.04,.43
+        for y,r in [(-1.20,.223),(-1.43,.193),(-1.69,.155)]:
+            hardware.append(collar((x,y,z),r,.023,1))
+        for i in range(7):
+            a = tau*i/7
+            nodes = [Vector((x + cos(a)*r, y, z + sin(a)*r)) for y,r in [(-1.16,.214),(-1.43,.201),(-1.69,.154)]]
+            hardware.append(tube(nodes,lambda f:.024,6,slot=1))
+        lamps.append(ellipsoid((x,-1.48,z),(.135,.068,.135),20,12))
+        lamps.append(ellipsoid((side*.865,-.99,-.59),(.105,.069,.065),14,9,slot=1))
+        skid = [Vector((side*(.81+.1*sin(t*pi)), -1.25+2.43*t, -1.14-.37*sin(pi*t))) for t in (i/32 for i in range(33))]
+        hardware.append(tube(skid, lambda f:.059,10,slot=1))
+        for y in (-.62,.54):
+            path = [Vector((side*.84, y, -.96)), Vector((side*.91,y,-1.53))]
+            hardware.append(tube(path,lambda f:.073,8,slot=1))
+    hardware.append(collar((0,.07,1.47),.25,.077,1))
+    for i in range(3):
+        x = -.101+i*.101
+        hardware.append(tube([Vector((x,-1.011,-.97)),Vector((x,-.968,-1.07))],lambda f:.015,6))
+    for i in range(13):
+        a = tau*i/13
+        p = Vector((.31*cos(a),-1.075,.31*sin(a)))
+        lamps.append(ellipsoid(p,(.033,.030,.033),8,8,slot=i%2))
+    lamps.append(ellipsoid((0,-.99,0),(.102,.105,.102),20,12))
+    hardware.append(collar((0,-1.094,0),.192,.035,0))
+    lens = mesh_object('Recessed domed viewport', [ellipsoid((0,-1.365,0),(.487,.138,.487),64,24)], [glass])
+
+    def grow(p, direction, length, width, depth):
+        curve = Vector((rng.uniform(-.29,.29),rng.uniform(-.3,.3),.17))
+        path = [p+direction*length*f+curve*length*f*f for f in (i/11 for i in range(12))]
+        branches.append(tube(path, lambda f:width*(1-.83*f),7))
+        if depth:
+            for i in (6,9,11):
+                tip = (direction+Vector((rng.uniform(-.95,.87),rng.uniform(-.8,.9),.38))).normalized()
+                grow(path[i],tip,length*rng.uniform(.40,.64),width*.55,depth-1)
+
+    for i in range(12):
+        a = rng.uniform(.5,1.65)
+        b = rng.uniform(1.78,3.75)
+        p = Vector((1.43*sin(a)*cos(b),-1.45*cos(a),1.42*sin(a)*sin(b)))
+        heading = (p.normalized()+Vector((-.45,-.18,.55))).normalized()
+        grow(p,heading,rng.uniform(.35,.83),rng.uniform(.027,.061), 2)
+    return [hull_obj, mesh_object('Ribbing bolts and floodlight cages', hardware, [bronze,gasket]), lens,
+            mesh_object('Interior beacon and twin floodlights', lamps, [glow,amber]),
+            mesh_object('Colonial coral overgrowth', branches, [coral])]
+
+
+def gliding_manta():
+    skin = material('Gliding ray feathered skin', (1,1,1,1), .34, Coat_Weight=.37,
+                    Emission_Color=(.021,.15,.27,1), Emission_Strength=.28)
+    use_vertex_color(skin)
+    rows = []
+    for i in range(145):
+        x = 4.28*(2*i/144-1)
+        s = abs(x)/4.28
+        leading = -2.15 + 1.02*s + 1.33*s**3
+        trailing = 2.17 - 3.94*s + 1.99*s**3 + .11*sin(s*4*pi)*(1-s)
+        thickness = (.025+.42*exp(-(x/.78)**2))*(1-.92*s**3)
+        lift = .82*s**2.65 - .24*s**6
+        row = []
+        for j in range(54):
+            a=tau*j/54
+            chord = (.5-.5*cos(a))
+            row.append((x, leading+(trailing-leading)*chord,
+                        thickness*sin(a)*(1-.44*chord)+lift-.20*s*chord))
+        rows.append(row[::-1])
+    body = rings(rows,smooth=True,color_at=lambda t:(1,1,1,1))
+    for i, row in enumerate(rows):
+        for j,(x,y,z) in enumerate(row):
+            wing = min(1,abs(x)/3.3)
+            t = (y+2.15)/4.33
+            freckle = (.5+.5*cos(56*x+19*y)*sin(31*y-3*x))**10
+            mark = exp(-((abs(x)-.48-.18*sin(t*6))/.13)**2)*exp(-((t-.33)/.31)**2)
+            body[3][i*54+j] = (.066+.085*mark+.14*wing**2+.13*freckle,
+                                .14+.37*mark+.26*wing**1.8+.15*freckle,
+                                .25+.42*mark+.47*wing+.11*freckle,1)
+    tail = [Vector((.17*sin(t*8),2.12+3.25*t,-.09+.21*sin(t*5))) for t in (i/53 for i in range(54))]
+    parts = [body,tube(tail, lambda t:.009+.081*(1-t)**1.7,9,color_at=lambda t:(.17,.40,.62,1))]
+    for side in (-1,1):
+        lobe = [Vector((side*(.29+.26*sin(t*2.5)),-1.58-.99*t,-.06-.27*sin(pi*t))) for t in (i/24 for i in range(25))]
+        parts.append(tube(lobe,lambda t:.009+.129*(1-t)**.64,11,color_at=lambda t:(.15+.15*t,.37+.17*t,.54+.32*t,1)))
+        for i in range(5):
+            path = [Vector((side*(.16+.20*f),-.83+.146*i+.08*f,-.28+.12*f)) for f in (j/8 for j in range(9))]
+            parts.append(tube(path,lambda f:.009+.007*sin(f*pi),6,color_at=lambda t:(.025,.09,.16,1)))
+    return [mesh_object('Curved wings and cephalic lobes',parts,[skin])]
+
+
 def preview(name, objects, output):
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
@@ -360,12 +615,22 @@ def preview(name, objects, output):
     background = scene.world.node_tree.nodes['Background']
     background.inputs['Color'].default_value = (.015,.024,.045,1)
     background.inputs['Strength'].default_value = .53
+    if name == 'oarfish':
+        for obj in objects:
+            for v in obj.data.vertices:
+                tail = max(0,min(1,(v.co.x+4.75)/12.0))
+                v.co.y += .78*tail*sin(.88*v.co.x-.9)
+                v.co.z += .37*tail*sin(.75*v.co.x+.4)
     pts = [v.co for obj in objects for v in obj.data.vertices]
     center = Vector([(min(p[i] for p in pts)+max(p[i] for p in pts))*.5 for i in range(3)])
     span = max(max(p[i] for p in pts)-min(p[i] for p in pts) for i in range(3))
     camera = bpy.data.objects.new('Specimen preview camera', bpy.data.cameras.new('Specimen preview camera'))
     scene.collection.objects.link(camera)
-    camera.location = center+Vector((.48 if name=='hydrothermal-crystal-vent' else .18,-2.5,.35))*span
+    angle = {
+        'hydrothermal-crystal-vent': (.48,-2.5,.35), 'oarfish': (.17,-2.8,.31),
+        'bathysphere-wreck': (1.05,-2.9,.43), 'gliding-manta': (1.22,-1.7,2.6),
+    }.get(name, (.18,-2.5,.35))
+    camera.location = center+Vector(angle)*span
     camera.rotation_euler = (center-camera.location).to_track_quat('-Z','Y').to_euler()
     camera.data.type = 'ORTHO'
     camera.data.ortho_scale = span*1.29
@@ -391,11 +656,12 @@ def main():
     args = sys.argv[sys.argv.index('--')+1:]
     mode = args[0]
     output = Path(args[1]).resolve() if mode == 'preview' else None
-    selected = set(args[2:]) if output else set()
+    selected = set(args[2:] if output else args[1:])
     if output:
         output.mkdir(parents=True, exist_ok=True)
     for name, build in [('hero-medusae',medusa),('hydrothermal-crystal-vent',cathedral),
-                        ('target-nautilus',shell_target),('target-manta',manta_target),('target-coral-relic',artifact_target)]:
+                        ('target-nautilus',shell_target),('target-manta',manta_target),('target-coral-relic',artifact_target),
+                        ('oarfish',oarfish),('bathysphere-wreck',bathysphere),('gliding-manta',gliding_manta)]:
         if selected and name not in selected:
             continue
         for obj in list(bpy.data.objects):

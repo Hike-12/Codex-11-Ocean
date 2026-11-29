@@ -154,7 +154,6 @@ gsap.ticker.add((time, deltaMs) => {
   view.seconds = frameMs / 1000;
   if (!reduced) view.elapsed += view.seconds;
 
-  titles.update(view.progress);
-  audio.setDepth(view.progress);
+  audio.setDepth(view.progress, titles.update(view.progress));
   ocean.render(view);
 });

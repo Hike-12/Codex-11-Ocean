@@ -12,6 +12,7 @@ export function createTitles(descent) {
     }
     const hideFooter = progress < .974;
     if (footer.hidden !== hideFooter) footer.hidden = hideFooter;
+    return next;
   }
 
   return { update };

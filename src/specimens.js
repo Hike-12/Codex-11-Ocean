@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { projectCaustics, projectedCaustics } from './shaders.js';
+import { createFauna } from './fauna.js';
 
-const { clamp, smoothstep } = THREE.MathUtils;
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const cyan = new THREE.Color('#00f5d4');
 const violet = new THREE.Color('#8b5cf6');
 const core = new THREE.Color('#02060d');
@@ -10,11 +11,13 @@ const ventDepth = -58;
 export function choreographSpecimens(progress, pose) {
   const handoff = smoothstep(progress, .27, .51);
   const exit = smoothstep(progress, .79, .94);
-  pose.medusa = 1 - smoothstep(progress, .34, .55);
+  pose.fish = smoothstep(progress, .15, .255) * (1 - smoothstep(progress, .33, .48));
+  pose.medusa = (1 - smoothstep(progress, .24, .41)) * (1 - pose.fish);
   pose.vent = smoothstep(progress, .27, .44) * (1 - exit);
   pose.medusaY = -.38 - 103 * progress - 5 * handoff;
+  pose.fishY = -3.5 - 103 * progress;
   pose.ventY = ventDepth - 114 * Math.max(0, progress - .49) * smoothstep(progress, .49, .57);
-  pose.aimY = THREE.MathUtils.lerp(pose.medusaY, pose.ventY, handoff);
+  pose.aimY = lerp(lerp(pose.medusaY, pose.fishY, pose.fish), pose.ventY - 1.15, handoff);
 }
 
 const medusaVertex = /* glsl */ `
@@ -152,11 +155,14 @@ export function createSpecimens(scene, loadModel, basalt, optics) {
   const violetTarget = new THREE.Vector3();
   const crystalPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 3.5);
   const hit = new THREE.Vector3();
+  const fauna = createFauna(scene, loadModel, optics.uTime);
+  const beacon = new THREE.PointLight('#8af7ff', 0, 5.8, 2);
   let medusa;
   let vent;
   scene.add(cyanRim, violetRim, fill);
 
   const ready = Promise.all([
+    fauna.ready,
     loadModel('hero-medusae.glb').then(({ scene: model }) => {
       medusa = model;
       model.visible = false;
@@ -177,7 +183,9 @@ export function createSpecimens(scene, loadModel, basalt, optics) {
       });
       scene.add(model);
     }),
-    Promise.all([loadModel('hydrothermal-crystal-vent.glb'), basalt]).then(([{ scene: model }, maps]) => {
+    Promise.all([
+      loadModel('hydrothermal-crystal-vent.glb'), loadModel('bathysphere-wreck.glb'), basalt,
+    ]).then(([{ scene: model }, { scene: wreck }, maps]) => {
       vent = model;
       model.visible = false;
       model.traverse((mesh) => {
@@ -207,12 +215,41 @@ export function createSpecimens(scene, loadModel, basalt, optics) {
       });
       cyanRim.position.set(-6, ventDepth + 3, -6);
       violetRim.position.set(6, ventDepth + 1, -6);
+      wreck.position.set(.28, -1.37, 1.15);
+      wreck.rotation.set(-.03, -.25, -.12);
+      wreck.scale.setScalar(.90);
+      wreck.traverse((mesh) => {
+        if (!mesh.isMesh) return;
+        if (mesh.material.name === 'Viewport glass') {
+          mesh.material.dispose();
+          mesh.material = new THREE.MeshPhysicalMaterial({
+            color: '#8bb8b7', transmission: .94, ior: 1.46, thickness: .13, roughness: .11,
+            clearcoat: .48, attenuationColor: '#58d8dd', attenuationDistance: 1.8,
+          });
+          mesh.geometry.computeBoundingSphere();
+          beacon.position.copy(mesh.geometry.boundingSphere.center);
+          beacon.position.z -= .32;
+        }
+        if (mesh.material.name === 'Pitted pressure hull') {
+          mesh.material.normalMap = maps[0];
+          mesh.material.roughnessMap = maps[1];
+          mesh.material.normalScale.set(.34, .34);
+          mesh.material.roughness = .72;
+        }
+        if (mesh.material.emissiveIntensity > 1) {
+          emissiveMaterials.set(mesh.material, Math.min(mesh.material.emissiveIntensity, 2.7));
+        }
+        projectCaustics(mesh.material, optics, coverage);
+      });
+      wreck.add(beacon);
+      model.add(wreck);
       scene.add(model);
     }),
   ]);
 
   function update(camera, view, ray, pose) {
     const { elapsed, seconds, pointerX, pointerY } = view;
+    fauna.update(camera, view, pose);
     if (medusa) {
       visibility.value = pose.medusa;
       glow.value = .72 + .28 * pose.medusa;
@@ -232,6 +269,7 @@ export function createSpecimens(scene, loadModel, basalt, optics) {
       cyanRim.intensity = light * 285;
       violetRim.intensity = light * 305;
       fill.intensity = light * 80;
+      beacon.intensity = light * (6.0 + .52 * Math.sin(elapsed * 1.45));
       if (vent.visible) {
         const fit = clamp(camera.aspect / .96, .48, 1);
         vent.scale.setScalar(2.38 * fit * (.67 + .33 * light));
