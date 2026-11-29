@@ -17,6 +17,8 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const nearInk = new THREE.Color('#041428');
 const abyssInk = new THREE.Color('#02060d');
 const asset = (path) => `${import.meta.env.BASE_URL}${path}`;
+const textures = ['caustics-atlas.png', 'water-wave-normal.png', 'basalt-normal.png', 'basalt-roughness.png'];
+const models = ['hero-medusae.glb', 'hydrothermal-crystal-vent.glb', 'abyssal-trench-terrain.glb'];
 
 function surfaceMesh(uniforms) {
   const geometry = new THREE.PlaneGeometry(185, 185, 74, 74);
@@ -93,8 +95,10 @@ async function loadTrench(scene, loadModel, basalt) {
   scene.add(model.scene);
 }
 
-export function createOcean(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+export function createOcean(canvas, reportProgress) {
+  const context = canvas.getContext('webgl2', { alpha: true, antialias: true });
+  if (!context) return null;
+  const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
   renderer.transmissionResolutionScale = .56;
@@ -136,12 +140,21 @@ export function createOcean(canvas) {
   scene.add(cyan, violet, fill);
 
   const textureLoader = new THREE.TextureLoader();
-  const loadMap = async (name) => {
+  let completed = 0;
+  const total = textures.length + models.length;
+  const track = async (loading) => {
+    const value = await loading;
+    reportProgress(.88 * ++completed / total);
+    return value;
+  };
+  async function fetchMap(name) {
     const texture = await textureLoader.loadAsync(asset(`textures/${name}`));
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.colorSpace = THREE.NoColorSpace;
     return texture;
-  };
+  }
+  const textureLoads = new Map(textures.map((name) => [name, track(fetchMap(name))]));
+  const loadMap = (name) => textureLoads.get(name);
   let opticsReady = false;
   const optics = Promise.all([loadMap('caustics-atlas.png'), loadMap('water-wave-normal.png')])
     .then(([caustics, waves]) => {
@@ -154,26 +167,21 @@ export function createOcean(canvas) {
     });
   const draco = new DRACOLoader().setWorkerLimit(1);
   const loader = new GLTFLoader().setDRACOLoader(draco);
-  const modelLoads = [];
-  const loadModel = (name) => {
-    const model = loader.loadAsync(asset(`models/${name}`));
-    modelLoads.push(model);
-    return model;
-  };
+  const modelLoads = new Map(models.map((name) => [name, track(loader.loadAsync(asset(`models/${name}`)))]));
+  const loadModel = (name) => modelLoads.get(name);
   const basalt = Promise.all([loadMap('basalt-normal.png'), loadMap('basalt-roughness.png')]).then((maps) => {
     for (const map of maps) map.flipY = false;
     return maps;
   });
   const specimens = createSpecimens(scene, loadModel, basalt, time);
   const trench = loadTrench(scene, loadModel, basalt);
-  Promise.allSettled(modelLoads).then(() => draco.dispose());
-  const ready = Promise.all([optics, specimens.ready, trench]);
+  Promise.allSettled(modelLoads.values()).then(() => draco.dispose());
   const plankton = createPlankton(scene, time);
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = canvas;
     const pixelRatio = Math.min(window.devicePixelRatio, 2);
-    const composerRatio = Math.min(pixelRatio, 1.5);
+    const composerRatio = Math.min(pixelRatio, 1.5, Math.sqrt(1_000_000 / (width * height)));
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     distortion.uniforms.uAspect.value = camera.aspect;
@@ -186,8 +194,8 @@ export function createOcean(canvas) {
     plankton.resize(window.innerWidth, camera.aspect, composerRatio);
   }
 
-  function render(view) {
-    const { progress, elapsed, seconds, velocity, pointerX, pointerY } = view;
+  function updateScene(view) {
+    const { progress, elapsed, velocity, pointerX, pointerY } = view;
     time.value = elapsed;
     layerDepth.value = progress;
     surfaceLight.value = 1 - smoothstep(progress, .026, 400 / 3900);
@@ -212,9 +220,36 @@ export function createOcean(canvas) {
     distortion.uniforms.uTime.value = elapsed;
     distortion.uniforms.uDepth.value = progress;
     distortion.uniforms.uVelocity.value = clamp(velocity, 0, 1);
-    composer.render(seconds);
+  }
+
+  function render(view) {
+    updateScene(view);
+    composer.render(view.seconds);
+  }
+
+  async function warmShaders() {
+    reportProgress(.90, 'Compiling shaders');
+    await new Promise(requestAnimationFrame);
+    const frame = { progress: 0, elapsed: 0, seconds: 0, velocity: 0, pointerX: 0, pointerY: 0 };
+    updateScene(frame);
+    renderer.setRenderTarget(composer.readBuffer);
+    try {
+      renderer.compile(scene, camera);
+    } finally {
+      renderer.setRenderTarget(null);
+    }
+    // Render each station behind the loader to warm bloom and the transmission pass too.
+    const stations = [1100 / 3900, 2500 / 3900, 1, 0];
+    for (const [index, progress] of stations.entries()) {
+      await new Promise(requestAnimationFrame);
+      frame.progress = progress;
+      render(frame);
+      reportProgress(.92 + index * .02);
+    }
+    reportProgress(1);
   }
 
   resize();
+  const ready = Promise.all([optics, specimens.ready, trench]).then(warmShaders);
   return { resize, render, ready, setFormation: plankton.setFormation };
 }

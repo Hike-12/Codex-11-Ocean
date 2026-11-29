@@ -1,4 +1,4 @@
-# Codex Ocean
+# ABYSS
 
 ## Run the descent
 
@@ -7,7 +7,9 @@ npm ci
 npm run dev
 ```
 
-Scroll to descend or use the depth links to jump to a station. Run `npm run build` to produce the site in `dist/`.
+Scroll to descend or use the depth rail to jump to a station. The HUD shows simulated depth, pressure, and temperature. Sound starts off. Use the sound button to enable the procedural drone and sonar chimes.
+
+Run `npm run build` to produce the site in `dist/`.
 
 The medusae appear at 1,200 m and the crystal vent at 2,600 m. At 4,000 m, move the cursor through the plankton to create a wake. Hover or focus a footer link to preview a formation. Click or tap the link to select it and update the shareable URL.
 
