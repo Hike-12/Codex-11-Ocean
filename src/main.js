@@ -14,6 +14,8 @@ const zoneLabel = document.querySelector('#zone');
 const title = document.querySelector('.title');
 const scrollHint = document.querySelector('#scroll-hint');
 const status = document.querySelector('#scene-status');
+const morphNav = document.querySelector('.morph-nav');
+const morphLinks = [...morphNav.querySelectorAll('a')];
 const stops = [...descent.querySelectorAll('section')].map((section) => ({
   depth: Number(section.dataset.depth),
   name: section.querySelector('h2').textContent.split(' at ')[0],
@@ -44,15 +46,64 @@ try {
   showError('The 3D ocean requires WebGL 2.', error);
 }
 
+let selectedFormation = 0;
+let hoveredFormation = -1;
+
+function showFormation() {
+  const focused = morphLinks.indexOf(document.activeElement);
+  const preview = hoveredFormation >= 0 ? hoveredFormation : focused;
+  ocean?.setFormation(preview >= 0 ? preview : selectedFormation, motionPreference.matches);
+}
+
+function selectFormation(index) {
+  morphLinks[selectedFormation].removeAttribute('aria-current');
+  selectedFormation = index;
+  morphLinks[index].setAttribute('aria-current', 'true');
+  showFormation();
+}
+
+function readFormationLink() {
+  const index = morphLinks.findIndex((link) => link.hash === window.location.hash);
+  if (index < 0) return;
+  selectFormation(index);
+  lenis.scrollTo('#hadal', { immediate: true });
+  ScrollTrigger.update();
+}
+
+morphLinks.forEach((link, index) => {
+  link.addEventListener('pointerenter', (event) => {
+    if (event.pointerType === 'touch') return;
+    hoveredFormation = index;
+    showFormation();
+  });
+  link.addEventListener('pointerleave', () => {
+    hoveredFormation = -1;
+    showFormation();
+  });
+  link.addEventListener('focus', showFormation);
+  link.addEventListener('blur', () => queueMicrotask(showFormation));
+  link.addEventListener('click', (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    history.replaceState(history.state, '', link.hash);
+    selectFormation(index);
+  });
+});
+window.addEventListener('hashchange', readFormationLink);
+requestAnimationFrame(readFormationLink);
+
 let mouseX = 0;
 let mouseY = 0;
+let cursorActive = false;
 window.addEventListener('pointermove', (event) => {
   if (event.pointerType !== 'mouse') return;
   mouseX = event.clientX / window.innerWidth * 2 - 1;
   mouseY = 1 - event.clientY / window.innerHeight * 2;
+  cursorActive = true;
 }, { passive: true });
 document.documentElement.addEventListener('pointerleave', () => {
   mouseX = mouseY = 0;
+  cursorActive = false;
 });
 
 const formatDepth = new Intl.NumberFormat('en');
@@ -68,6 +119,7 @@ function updateHud(progress) {
   if (depth === lastDepth) return;
   lastDepth = depth;
   readout.textContent = formatDepth.format(depth);
+  morphNav.hidden = depth < 3880;
   const nextZone = stops.findLastIndex((stop) => depth >= stop.depth);
   if (nextZone !== activeZone) {
     stops[activeZone].link.removeAttribute('aria-current');
@@ -79,7 +131,10 @@ function updateHud(progress) {
   scrollHint.style.opacity = 1 - Math.min(1, progress * 16);
 }
 
-const view = { progress: trigger.progress, elapsed: 0, seconds: 0, velocity: 0, pointerX: 0, pointerY: 0 };
+const view = {
+  progress: trigger.progress, elapsed: 0, seconds: 0, velocity: 0, pointerX: 0, pointerY: 0,
+  cursorX: 0, cursorY: 0, cursorActive: false,
+};
 let previousScroll = window.scrollY;
 
 gsap.ticker.add((time, deltaMs) => {
@@ -98,6 +153,9 @@ gsap.ticker.add((time, deltaMs) => {
   view.velocity += (targetVelocity - view.velocity) * (1 - Math.exp(-frameMs / response));
   view.pointerX += ((reduced ? 0 : mouseX) - view.pointerX) * cameraEase;
   view.pointerY += ((reduced ? 0 : mouseY) - view.pointerY) * cameraEase;
+  view.cursorX = mouseX;
+  view.cursorY = mouseY;
+  view.cursorActive = cursorActive && !reduced;
   view.seconds = frameMs / 1000;
   if (!reduced) view.elapsed += view.seconds;
 

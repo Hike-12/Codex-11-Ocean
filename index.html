@@ -34,11 +34,26 @@
 
     <p id="scene-status" class="scene-status" role="status" hidden></p>
 
+    <footer class="morph-nav" hidden>
+      <nav aria-label="Plankton formations">
+        <a href="#plankton-nautilus" aria-current="true" title="Nautilus spiral">Specimens</a>
+        <a href="#plankton-torus" title="Torus knot">Telemetry</a>
+        <a href="#plankton-helix" title="Double helix">Expeditions</a>
+        <a href="#plankton-sphere" title="Sphere">Contact</a>
+      </nav>
+    </footer>
+
     <main id="descent" aria-label="Ocean descent">
       <section id="epipelagic" data-depth="100" style="--span: 1100" tabindex="-1"><h2>Epipelagic at 100 meters</h2></section>
       <section id="bathypelagic" data-depth="1200" style="--span: 1400" tabindex="-1"><h2>Bathypelagic at 1,200 meters</h2></section>
       <section id="abyssopelagic" data-depth="2600" style="--span: 1400" tabindex="-1"><h2>Abyssopelagic at 2,600 meters</h2></section>
-      <section id="hadal" data-depth="4000" tabindex="-1"><h2>Hadal Trench at 4,000 meters</h2></section>
+      <section id="hadal" data-depth="4000" tabindex="-1">
+        <h2>Hadal Trench at 4,000 meters</h2>
+        <span class="formation-anchor" id="plankton-nautilus" aria-hidden="true"></span>
+        <span class="formation-anchor" id="plankton-torus" aria-hidden="true"></span>
+        <span class="formation-anchor" id="plankton-helix" aria-hidden="true"></span>
+        <span class="formation-anchor" id="plankton-sphere" aria-hidden="true"></span>
+      </section>
     </main>
 
     <script type="module" src="/src/main.js"></script>

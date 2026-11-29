@@ -6,6 +6,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { applyBasalt, createSpecimens } from './specimens.js';
+import { createPlankton } from './plankton.js';
 import {
   surfaceVertex, surfaceFragment, shaftsVertex, shaftsFragment,
   snowVertex, snowFragment, refraction,
@@ -81,23 +83,10 @@ function marineSnow(uniforms) {
   return points;
 }
 
-async function loadTrench(scene, loadMap, draco) {
-  const loader = new GLTFLoader().setDRACOLoader(draco);
-  const [model, normal, roughness] = await Promise.all([
-    loader.loadAsync(asset('models/abyssal-trench-terrain.glb')),
-    loadMap('basalt-normal.png'), loadMap('basalt-roughness.png'),
-  ]);
-  normal.flipY = false;
-  roughness.flipY = false;
+async function loadTrench(scene, loadModel, basalt) {
+  const [model, maps] = await Promise.all([loadModel('abyssal-trench-terrain.glb'), basalt]);
   model.scene.traverse((mesh) => {
-    if (!mesh.isMesh) return;
-    const material = mesh.material;
-    material.normalMap?.dispose();
-    material.roughnessMap?.dispose();
-    material.normalMap = normal;
-    material.roughnessMap = roughness;
-    material.roughness = .94;
-    material.normalScale.set(.72, .72);
+    if (mesh.isMesh) applyBasalt(mesh.material, maps);
   });
   model.scene.position.set(0, -120, -11);
   model.scene.scale.set(1.75, 1.08, 2.25);
@@ -108,10 +97,13 @@ export function createOcean(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
+  renderer.transmissionResolutionScale = .56;
   const scene = new THREE.Scene();
   scene.background = nearInk.clone();
   scene.fog = new THREE.FogExp2(nearInk, .012);
   const camera = new THREE.PerspectiveCamera(49, 1, .14, 180);
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -161,7 +153,22 @@ export function createOcean(canvas) {
       opticsReady = true;
     });
   const draco = new DRACOLoader().setWorkerLimit(1);
-  const ready = Promise.all([optics, loadTrench(scene, loadMap, draco).finally(() => draco.dispose())]);
+  const loader = new GLTFLoader().setDRACOLoader(draco);
+  const modelLoads = [];
+  const loadModel = (name) => {
+    const model = loader.loadAsync(asset(`models/${name}`));
+    modelLoads.push(model);
+    return model;
+  };
+  const basalt = Promise.all([loadMap('basalt-normal.png'), loadMap('basalt-roughness.png')]).then((maps) => {
+    for (const map of maps) map.flipY = false;
+    return maps;
+  });
+  const specimens = createSpecimens(scene, loadModel, basalt, time);
+  const trench = loadTrench(scene, loadModel, basalt);
+  Promise.allSettled(modelLoads).then(() => draco.dispose());
+  const ready = Promise.all([optics, specimens.ready, trench]);
+  const plankton = createPlankton(scene, time);
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = canvas;
@@ -176,9 +183,11 @@ export function createOcean(canvas) {
     composer.setSize(width, height);
     bloom.setSize(width * composerRatio * .58, height * composerRatio * .58);
     snowPixelRatio.value = composerRatio;
+    plankton.resize(window.innerWidth, camera.aspect, composerRatio);
   }
 
-  function render({ progress, elapsed, seconds, velocity, pointerX, pointerY }) {
+  function render(view) {
+    const { progress, elapsed, seconds, velocity, pointerX, pointerY } = view;
     time.value = elapsed;
     layerDepth.value = progress;
     surfaceLight.value = 1 - smoothstep(progress, .026, 400 / 3900);
@@ -192,6 +201,14 @@ export function createOcean(canvas) {
     const trenchApproach = smoothstep(progress, .81, 1);
     camera.position.set(pointerX * .64 - trenchApproach * .6, -120 * progress, 19 + trenchApproach * 3);
     camera.lookAt(pointerX * 1.65, camera.position.y + lerp(1.9, -5.9, trenchApproach) + pointerY * .95, -20);
+    let ray = null;
+    if (view.cursorActive) {
+      camera.updateMatrixWorld();
+      raycaster.setFromCamera(pointer.set(view.cursorX, view.cursorY), camera);
+      ray = raycaster.ray;
+    }
+    specimens.update(camera, view, ray);
+    plankton.update(view, ray);
     distortion.uniforms.uTime.value = elapsed;
     distortion.uniforms.uDepth.value = progress;
     distortion.uniforms.uVelocity.value = clamp(velocity, 0, 1);
@@ -199,5 +216,5 @@ export function createOcean(canvas) {
   }
 
   resize();
-  return { resize, render, ready };
+  return { resize, render, ready, setFormation: plankton.setFormation };
 }

@@ -9,6 +9,8 @@ npm run dev
 
 Scroll to descend or use the depth links to jump to a station. Run `npm run build` to produce the site in `dist/`.
 
+The medusae appear at 1,200 m and the crystal vent at 2,600 m. At 4,000 m, move the cursor through the plankton to create a wake. Hover or focus a footer link to preview a formation. Click or tap the link to select it and update the shareable URL.
+
 ## Ocean assets
 
 All three GLBs use `KHR_draco_mesh_compression`. Configure Three.js `GLTFLoader` with a `DRACOLoader` before importing them. Each model is Y-up, with unit scale and its combined bounds centered at the origin.
